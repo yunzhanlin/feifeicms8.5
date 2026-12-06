@@ -26,7 +26,8 @@ final class CollectionPayloadNormalizer
             return $params;
         }
 
-        $params = ['ac' => $resource === 'video_list' ? 'list' : 'detail', 'pg' => $page, 'limit' => $limit];
+        // Selected IDs are a new result set, independent of the page they were selected from.
+        $params = ['ac' => $resource === 'video_list' ? 'list' : 'detail', 'pg' => empty($filters['ids']) ? $page : 1, 'limit' => $limit];
         foreach (['t', 'h', 'wd', 'ids', 'play'] as $key) {
             if (isset($filters[$key]) && trim((string) $filters[$key]) !== '') $params[$key] = (string) $filters[$key];
         }
@@ -72,8 +73,26 @@ final class CollectionPayloadNormalizer
     }
 
     /** @return array<string, mixed> */
-    public function media(array $row): array
+    public function media(array $row, string $protocol = ''): array
     {
+        $title = $this->plainText($row, ['vod_name', 'name', 'title']);
+        $originalTitle = $this->plainText($row, ['vod_en', 'vod_name_en']);
+        $episodeLabel = $this->plainText($row, ['vod_remarks', 'vod_continu', 'vod_state']);
+        $completed = (bool) ($row['vod_isend'] ?? false);
+        if ($protocol === 'maccms_json') {
+            $englishTitle = $this->plainText($row, ['vod_name_en']);
+            if ($englishTitle !== '') {
+                $originalTitle = $englishTitle;
+            } elseif ($originalTitle !== '' && preg_match('/\p{Han}/u', $title)
+                && strcasecmp($originalTitle, (new Slugger())->fromTitle($title)) === 0) {
+                // MacCMS normally supplies the title's pinyin in vod_en.
+                $originalTitle = '';
+            }
+            if (preg_match('/^更新至\s*(?:第\s*)?\d+/u', $episodeLabel)
+                && !preg_match('/(?:完结|全集|大结局)/u', $episodeLabel)) {
+                $completed = false;
+            }
+        }
         $pubdate = $this->plainText($row, ['vod_pubdate']);
         $metadata = [
             'actor' => $this->plainText($row, ['vod_actor']), 'director' => $this->plainText($row, ['vod_director']),
@@ -96,9 +115,9 @@ final class CollectionPayloadNormalizer
         ];
         return [
             'external_id' => $this->text($row, ['vod_id', 'id']),
-            'title' => mb_substr($this->plainText($row, ['vod_name', 'name', 'title']), 0, 255),
+            'title' => mb_substr($title, 0, 255),
             'category_remote_id' => $this->text($row, ['type_id', 'vod_cid']),
-            'original_title' => mb_substr($this->plainText($row, ['vod_en', 'vod_name_en']), 0, 255),
+            'original_title' => mb_substr($originalTitle, 0, 255),
             'subtitle' => mb_substr($this->plainText($row, ['vod_sub', 'vod_title']), 0, 255),
             'content' => $this->text($row, ['vod_content', 'vod_blurb', 'vod_plot']),
             'poster_url' => mb_substr($this->text($row, ['vod_pic']), 0, 1000),
@@ -108,8 +127,8 @@ final class CollectionPayloadNormalizer
             'release_year' => (($year = (int) $this->text($row, ['vod_year'])) > 0 && $year < 10000) ? $year : null,
             'release_date' => $this->releaseDate($row),
             'episode_total' => (($total = (int) $this->text($row, ['vod_total'])) > 0) ? $total : null,
-            'episode_label' => mb_substr($this->plainText($row, ['vod_remarks', 'vod_continu', 'vod_state']), 0, 50),
-            'is_completed' => (int) ((bool) ($row['vod_isend'] ?? false)),
+            'episode_label' => mb_substr($episodeLabel, 0, 50),
+            'is_completed' => (int) $completed,
             'douban_id' => mb_substr($this->text($row, ['vod_douban_id']), 0, 32),
             'imdb_id' => mb_substr($this->text($row, ['vod_imdb_id']), 0, 32),
             'rating' => (($rating = (float) $this->text($row, ['vod_score', 'vod_gold'])) > 0) ? min(10, $rating) : null,
