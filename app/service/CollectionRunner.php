@@ -76,19 +76,20 @@ final class CollectionRunner
             for ($offset = 0; $offset < $maxPages && $page + $offset <= $pageEnd; $offset++) {
                 $currentPage = $page + $offset;
                 $filters['page'] = $currentPage;
-                $params = $this->normalizer->requestParams($protocol, 'video_detail', $filters);
-                if (!empty($source['credential_ref'])) $params['key'] = mb_substr((string) $source['credential_ref'], 0, 255);
-                $response = $this->http->fetch((string) $source['endpoint'], $params);
-                $envelope = $this->normalizer->envelope($response, $protocol);
+                $envelope = $this->fetchEnvelope($source, $protocol, 'video_detail', $filters);
+                $protocol = $envelope['protocol'];
                 $remotePageCount = max(1, (int) $envelope['pagecount']);
                 $rows = $envelope['rows'];
+                $pagePlayers = $protocol === 'maccms_json'
+                    ? PlaybackPlayerRegistry::collectionKeys($allowedPlayers, (string) ($filters['play'] ?? ''))
+                    : $allowedPlayers;
                 if ($rows === [] && $currentPage < min($pageEnd, $remotePageCount) && !isset($payload['ids'])) {
                     throw new \RuntimeException('上游第 ' . $currentPage . ' 页返回空列表，请重试此页');
                 }
                 foreach ($rows as $row) {
                     $processed++;
                     try {
-                        $wasCreated = $this->importMedia((int) $source['id'], $row, $mapping, $defaultCategory, $newDataPolicy, $allowedPlayers);
+                        $wasCreated = $this->importMedia((int) $source['id'], $row, $mapping, $defaultCategory, $newDataPolicy, $pagePlayers, $protocol);
                         $wasCreated ? $created++ : $updated++;
                         $changedMedia = true;
                     } catch (CollectionSkipException $exception) {
@@ -103,9 +104,7 @@ final class CollectionRunner
                 }
                 if ($rows !== [] && $protocol === 'feifei_json') {
                     try {
-                        $scenarioParams = $this->normalizer->requestParams($protocol, 'scenario', $filters);
-                        if (!empty($source['credential_ref'])) $scenarioParams['key'] = mb_substr((string) $source['credential_ref'], 0, 255);
-                        $scenarioEnvelope = $this->normalizer->envelope($this->http->fetch((string) $source['endpoint'], $scenarioParams), $protocol);
+                        $scenarioEnvelope = $this->fetchEnvelope($source, $protocol, 'scenario', $filters);
                         foreach ($scenarioEnvelope['rows'] as $scenarioRow) $this->importScenario((int) $source['id'], $scenarioRow);
                     } catch (Throwable $scenarioException) {
                         if (count($errorMessages) < 5) $errorMessages[] = '剧情接口：' . mb_substr($scenarioException->getMessage(), 0, 260);
@@ -151,10 +150,7 @@ final class CollectionRunner
     {
         $this->guardEnabled();
         $protocol = $this->protocolForSource($source);
-        $params = $this->normalizer->requestParams($protocol, $protocol === 'maccms_json' ? 'video_list' : 'video_detail', $filters);
-        if (!empty($source['credential_ref'])) $params['key'] = mb_substr((string) $source['credential_ref'], 0, 255);
-        $response = $this->http->fetch((string) $source['endpoint'], $params);
-        $envelope = $this->normalizer->envelope($response, $protocol);
+        $envelope = $this->fetchEnvelope($source, $protocol, 'video_list', $filters);
         $items = [];
         foreach ($envelope['rows'] as $row) {
             $items[] = [
@@ -198,10 +194,7 @@ final class CollectionRunner
             }
         }
         $protocol = $this->protocolForSource($source);
-        $resource = $protocol === 'feifei_json' ? 'scenario' : 'video_detail';
-        $params = $this->normalizer->requestParams($protocol, $resource, $requestFilters);
-        if (!empty($source['credential_ref'])) $params['key'] = mb_substr((string) $source['credential_ref'], 0, 255);
-        $envelope = $this->normalizer->envelope($this->http->fetch((string) $source['endpoint'], $params), $protocol);
+        $envelope = $this->fetchEnvelope($source, $protocol, 'scenario', $requestFilters);
         $processed = $imported = $matched = 0;
         foreach ($envelope['rows'] as $row) {
             $processed++;
@@ -217,7 +210,7 @@ final class CollectionRunner
             'page' => $page,
             'pagecount' => $pagecount,
             'next_page' => empty($requestFilters['ids']) && $page < $pagecount ? $page + 1 : 0,
-            'protocol' => $protocol,
+            'protocol' => $envelope['protocol'],
         ];
     }
 
@@ -261,19 +254,18 @@ final class CollectionRunner
     /** @param array<string, mixed> $row
      *  @param array<string, mixed> $mapping
      */
-    private function importMedia(int $sourceId, array $row, array $mapping, int $defaultCategory, string $newDataPolicy = 'published', ?array $allowedPlayers = null): bool
+    private function importMedia(int $sourceId, array $row, array $mapping, int $defaultCategory, string $newDataPolicy = 'published', ?array $allowedPlayers = null, string $protocol = ''): bool
     {
-        $incoming = $this->normalizer->media($row);
+        $incoming = $this->normalizer->media($row, $protocol);
         $identities = ['title:' . $this->normalizeTitle((string) $incoming['title']), 'ref:' . $sourceId . ':' . $incoming['external_id']];
         $identities[] = 'slug:' . (new MediaSlug())->base((string) $incoming['title']);
         foreach (['douban_id', 'imdb_id'] as $field) if (trim((string) $incoming[$field]) !== '') $identities[] = $field . ':' . strtolower(trim((string) $incoming[$field]));
-        return CollectionImportLock::run($identities, fn (): bool => $this->importMediaLocked($sourceId, $row, $mapping, $defaultCategory, $newDataPolicy, $allowedPlayers));
+        return CollectionImportLock::run($identities, fn (): bool => $this->importMediaLocked($sourceId, $row, $incoming, $mapping, $defaultCategory, $newDataPolicy, $allowedPlayers));
     }
 
     /** Lookup and insert both run while the cross-source identity lock is held. */
-    private function importMediaLocked(int $sourceId, array $row, array $mapping, int $defaultCategory, string $newDataPolicy, ?array $allowedPlayers): bool
+    private function importMediaLocked(int $sourceId, array $row, array $incoming, array $mapping, int $defaultCategory, string $newDataPolicy, ?array $allowedPlayers): bool
     {
-        $incoming = $this->normalizer->media($row);
         $externalId = (string) $incoming['external_id'];
         $title = (string) $incoming['title'];
         if ($externalId === '' || $title === '') {
@@ -632,7 +624,49 @@ final class CollectionRunner
         $configured = (string) ($source['source_type'] ?? 'auto_json');
         if (in_array($configured, ['feifei_json', 'maccms_json'], true)) return $configured;
         $path = strtolower((string) parse_url((string) ($source['endpoint'] ?? ''), PHP_URL_PATH));
-        return preg_match('#(?:api\.php/)?provide/vod#', $path) ? 'maccms_json' : 'feifei_json';
+        return str_ends_with($path, '/maccms.php') || preg_match('#(?:api\.php/)?provide/vod#', $path)
+            ? 'maccms_json' : 'feifei_json';
+    }
+
+    private function fetchEnvelope(array $source, string $protocol, string $resource, array $filters): array
+    {
+        $response = $this->fetchResponse($source, $protocol, $resource, $filters);
+        $detected = $this->normalizer->detectProtocol($response);
+        $hasProtocolSignature = $detected === 'feifei_json'
+            || (isset($response['code'], $response['pagecount']) && is_array($response['list'] ?? null));
+
+        if (($source['source_type'] ?? 'auto_json') === 'auto_json' && $hasProtocolSignature && $detected !== $protocol) {
+            // The first request used a different parameter set. Fetch again so
+            // the upstream applies the requested scope and returns the right fields.
+            $protocol = $detected;
+            $response = $this->fetchResponse($source, $protocol, $resource, $filters);
+        }
+
+        $envelope = $this->normalizer->envelope($response, $protocol);
+        $ids = trim((string) ($filters['ids'] ?? ''));
+        if ($ids !== '') {
+            $requested = array_fill_keys(array_map('trim', explode(',', $ids)), true);
+            foreach ($envelope['rows'] as $row) {
+                $id = trim((string) ($row['vod_id'] ?? $row['id'] ?? ''));
+                if ($id === '' || !isset($requested[$id])) {
+                    throw new \RuntimeException('上游返回了未请求的影片，采集已停止');
+                }
+            }
+        } elseif ($resource !== 'video_list' && $envelope['rows'] !== []
+            && (is_scalar($response['page'] ?? null) || isset($response['page']['pageindex']))) {
+            $expectedPage = max(1, (int) ($filters['page'] ?? 1));
+            if ($envelope['page'] !== $expectedPage) {
+                throw new \RuntimeException('上游返回第 ' . $envelope['page'] . ' 页，请求的是第 ' . $expectedPage . ' 页，采集已停止');
+            }
+        }
+        return $envelope;
+    }
+
+    private function fetchResponse(array $source, string $protocol, string $resource, array $filters): array
+    {
+        $params = $this->normalizer->requestParams($protocol, $resource, $filters);
+        if (!empty($source['credential_ref'])) $params['key'] = mb_substr((string) $source['credential_ref'], 0, 255);
+        return $this->http->fetch((string) $source['endpoint'], $params);
     }
 
     /** @return array<int, string> */
