@@ -131,9 +131,14 @@ final class ProgramUpdater
             $this->progress($job, '正在下载 GitHub Release 安装包');
             $archive = $work . '/package.zip';
             $client = new Client(['connect_timeout' => 5, 'timeout' => 180, 'http_errors' => true]);
-            $client->get(ReleaseCatalog::assetUrl($job['tag'], ReleaseCatalog::PACKAGE), ['sink' => $archive]);
+            $client->get(ReleaseCatalog::assetUrl($job['tag'], ReleaseCatalog::PACKAGE), [
+                'sink' => $archive, 'decode_content' => false,
+                'progress' => self::downloadLimit(self::MAX_ARCHIVE),
+            ]);
             if (!is_file($archive) || filesize($archive) < 100 || filesize($archive) > self::MAX_ARCHIVE) throw new \RuntimeException('更新包大小无效');
-            $checksum = (string) $client->get(ReleaseCatalog::assetUrl($job['tag'], ReleaseCatalog::PACKAGE . '.sha256'))->getBody();
+            $checksum = (string) $client->get(ReleaseCatalog::assetUrl($job['tag'], ReleaseCatalog::PACKAGE . '.sha256'), [
+                'progress' => self::downloadLimit(4096), 'decode_content' => false,
+            ])->getBody();
             if (!preg_match('/^([a-f0-9]{64})\s+feifeicms-update\.zip\s*$/i', trim($checksum), $m)
                 || !hash_equals(strtolower($m[1]), hash_file('sha256', $archive))) throw new \RuntimeException('更新包 SHA-256 校验失败');
             $this->progress($job, '正在检查版本和文件清单');
@@ -166,37 +171,58 @@ final class ProgramUpdater
         }
     }
 
+    private static function downloadLimit(int $limit): \Closure
+    {
+        return static function (float $total, float $received) use ($limit): void {
+            if ($total > $limit || $received > $limit) throw new \RuntimeException('更新附件超过大小限制');
+        };
+    }
+
     /** @return array{format:int,version:string,files:array<string,string>} */
     public function unpack(string $archive, string $stage, string $expectedVersion): array
     {
         $zip = new \ZipArchive();
         if ($zip->open($archive) !== true) throw new \RuntimeException('更新包不是有效 ZIP');
         try {
+            $manifestInfo = $zip->statName('manifest.json');
+            if (!$manifestInfo || $manifestInfo['size'] > 8 * 1024 * 1024 || $zip->numFiles > 20_001) {
+                throw new \RuntimeException('更新包清单缺失或过大');
+            }
             $raw = $zip->getFromName('manifest.json');
             $manifest = is_string($raw) ? json_decode($raw, true) : null;
             if (!is_array($manifest) || ($manifest['format'] ?? null) !== 1 || ($manifest['version'] ?? null) !== $expectedVersion || !is_array($manifest['files'] ?? null)) throw new \RuntimeException('更新包清单或版本不匹配');
             $files = $manifest['files'];
             if (count($files) < 10 || count($files) > 20_000 || !isset($files['config/version.php'], $files['vendor/autoload.php'], $files['app/service/ProgramUpdater.php'])) throw new \RuntimeException('更新包缺少核心文件');
             $total = 0;
+            $seenManifest = false;
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $stat = $zip->statIndex($i);
                 $name = (string) ($stat['name'] ?? '');
-                if ($name === 'manifest.json') continue;
+                if ($name === 'manifest.json') {
+                    if ($seenManifest) throw new \RuntimeException('更新包清单重复');
+                    $seenManifest = true;
+                    continue;
+                }
                 if (!isset($files[$name]) || !$this->allowed($name) || !preg_match('/^[a-f0-9]{64}$/', (string) $files[$name])) throw new \RuntimeException('更新包含非法文件：' . $name);
                 $total += (int) ($stat['size'] ?? 0);
                 if ($total > self::MAX_UNPACKED) throw new \RuntimeException('更新包解压后过大');
                 $opsys = $attributes = 0;
                 $zip->getExternalAttributesIndex($i, $opsys, $attributes);
                 if ((($attributes >> 16) & 0170000) === 0120000) throw new \RuntimeException('更新包不能包含软链接');
-                $source = $zip->getStream($name);
-                if ($source === false) throw new \RuntimeException('无法读取更新文件：' . $name);
                 $target = $stage . '/' . $name;
                 if (!is_dir(dirname($target))) mkdir(dirname($target), 0700, true);
-                $output = fopen($target, 'wb');
-                if ($output === false) throw new \RuntimeException('无法写入暂存文件');
-                stream_copy_to_stream($source, $output);
-                fclose($source);
-                fclose($output);
+                $source = $zip->getStream($name);
+                if ($source === false) throw new \RuntimeException('无法读取更新文件：' . $name);
+                $output = null;
+                try {
+                    $output = @fopen($target, 'xb');
+                    if (!$output || stream_copy_to_stream($source, $output, $stat['size'] + 1) !== $stat['size'] || !fflush($output)) {
+                        throw new \RuntimeException('更新暂存文件写入失败：' . $name);
+                    }
+                } finally {
+                    fclose($source);
+                    if (is_resource($output)) fclose($output);
+                }
                 if (!hash_equals((string) $files[$name], hash_file('sha256', $target))) throw new \RuntimeException('更新文件校验失败：' . $name);
                 unset($files[$name]);
             }
@@ -334,14 +360,15 @@ final class ProgramUpdater
         $tables = Db::query("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'ffx\\_%' AND table_type='BASE TABLE' ORDER BY table_name");
         $pdo = Db::connect()->getPdo();
         if (!$pdo instanceof \PDO) throw new \RuntimeException('无法连接数据库进行备份');
-        $out = fopen($path, 'wb');
+        $out = fopen($path, 'xb');
         if ($out === false) throw new \RuntimeException('无法建立数据库备份');
         $complete = false;
         try {
+            if (!chmod($path, 0600)) throw new \RuntimeException('无法保护数据库备份');
             $names = array_map(static fn (array $row): string => (string) ($row['table_name'] ?? $row['TABLE_NAME'] ?? ''), $tables);
             (new MySqlBackup())->dump($pdo, $out, $names);
+            if (!fflush($out)) throw new \RuntimeException('数据库备份未完整写入');
             $complete = true;
-            chmod($path, 0600);
         } finally {
             fclose($out);
             if (!$complete && is_file($path)) @unlink($path);

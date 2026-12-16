@@ -32,6 +32,7 @@ final class Database extends BaseController
         $backupDir = $this->backupDir();
         $backups = [];
         foreach (array_reverse(glob($backupDir . '/*.sql') ?: []) as $file) {
+            if (is_link($file) || !is_file($file)) continue;
             $backups[] = ['name' => basename($file), 'size' => filesize($file) ?: 0, 'created_at' => gmdate('Y-m-d H:i:s', filemtime($file) ?: time())];
         }
         $version = (string) (Db::query('SELECT VERSION() AS version')[0]['version'] ?? '未知');
@@ -280,7 +281,8 @@ final class Database extends BaseController
     private function backupDir(): string
     {
         $dir = root_path() . 'runtime' . DIRECTORY_SEPARATOR . 'backups';
-        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) throw new HttpException(500, '无法创建备份目录');
+        if (is_link($dir)) throw new HttpException(500, '备份目录不能为软链接');
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) throw new HttpException(500, '无法创建备份目录');
         return $dir;
     }
 
@@ -288,7 +290,7 @@ final class Database extends BaseController
     {
         if (!preg_match('/^feifeicms-v(?:2|4)-[0-9]{8}-[0-9]{6}-[a-f0-9]{6}\.sql$/', $name)) throw new HttpException(404, '备份不存在');
         $path = $this->backupDir() . DIRECTORY_SEPARATOR . $name;
-        if (!is_file($path) || is_link($path) || is_link($this->backupDir())) throw new HttpException(404, '备份不存在');
+        if (is_link($path) || !is_file($path)) throw new HttpException(404, '备份不存在');
         return $path;
     }
 

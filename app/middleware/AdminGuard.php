@@ -26,6 +26,9 @@ final class AdminGuard
             }
             return redirect('/admin.php');
         }
+        // Signing out only ends the caller's own session. Login::logout still checks CSRF.
+        if ($request->isPost() && strtolower($request->controller()) === 'admin.login'
+            && strtolower($request->action()) === 'logout') return $next($request);
         if (!$this->authorization->allows($adminId, $request->controller())) {
             $response = response('没有权限执行此操作，请联系超级管理员分配角色', 403);
         } else {

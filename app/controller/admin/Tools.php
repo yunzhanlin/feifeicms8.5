@@ -292,6 +292,18 @@ final class Tools extends BaseController
         return view('/admin/tools/uploads', ['files' => $files, 'csrf' => $this->csrf->get()]);
     }
 
+    /** @return array{string,string} */
+    private function imageFormat(string $path): array
+    {
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($path);
+        $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+        $info = isset($extensions[$mime]) ? @getimagesize($path) : false;
+        if (!$info || $info[0] < 1 || $info[1] < 1 || ($info['mime'] ?? '') !== $mime) {
+            throw new HttpException(422, '请选择有效的 JPG、PNG、WebP 或 GIF 图片');
+        }
+        return [$mime, $extensions[$mime]];
+    }
+
     public function upload(): Response
     {
         $this->csrf->requirePost($this->request);
@@ -300,10 +312,8 @@ final class Tools extends BaseController
         $size = $file->getSize();
         $maxMb = $this->settings->int('admin.files.max_size_mb', 20, 1, 200);
         if ($size > $maxMb * 1024 * 1024) throw new HttpException(422, '文件不能超过 ' . $maxMb . 'MB');
-        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($file->getPathname()) ?: '';
-        $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
-        if (!isset($extensions[$mime])) throw new HttpException(422, '仅允许 JPG、PNG、WebP 或 GIF 图片');
-        $name = gmdate('YmdHis') . '-' . bin2hex(random_bytes(6)) . '.' . $extensions[$mime];
+        [$mime, $extension] = $this->imageFormat($file->getPathname());
+        $name = gmdate('YmdHis') . '-' . bin2hex(random_bytes(6)) . '.' . $extension;
         $root = $this->uploadRoot();
         if (!is_dir($root)) mkdir($root, 0755, true);
         chmod($root, 0755);
@@ -342,10 +352,8 @@ final class Tools extends BaseController
             $size = filesize($temporary) ?: 0;
             if ($response->getStatusCode() !== 200) throw new HttpException(422, '远程图片返回 HTTP ' . $response->getStatusCode());
             if ($size < 1 || $size > $maxBytes) throw new HttpException(422, '远程图片为空或超过附件大小限制');
-            $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($temporary) ?: '';
-            $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
-            if (!isset($extensions[$mime])) throw new HttpException(422, '远程地址不是支持的图片格式');
-            $name = 'remote-' . gmdate('YmdHis') . '-' . bin2hex(random_bytes(6)) . '.' . $extensions[$mime];
+            [$mime, $extension] = $this->imageFormat($temporary);
+            $name = 'remote-' . gmdate('YmdHis') . '-' . bin2hex(random_bytes(6)) . '.' . $extension;
             $root = $this->uploadRoot();
             if (!is_dir($root)) mkdir($root, 0755, true);
             if (!rename($temporary, $root . DIRECTORY_SEPARATOR . $name)) throw new HttpException(500, '远程图片保存失败');

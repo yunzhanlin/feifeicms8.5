@@ -5,7 +5,6 @@ namespace app\service;
 
 use PDO;
 use PDOException;
-use RuntimeException;
 use think\facade\Log;
 use Throwable;
 
@@ -68,35 +67,36 @@ final class WebInstaller
      */
     public function install(array $input): array
     {
-        if ($this->isLocked()) throw new RuntimeException('程序已安装；如需重装，请先备份数据并手工删除 runtime/install.lock。');
-        if (!$this->environmentReady()) throw new RuntimeException('服务器环境检查未通过。');
+        if ($this->isLocked()) throw new InstallationException('程序已安装；如需重装，请先备份数据并手工删除 runtime/install.lock。');
+        if (!$this->environmentReady()) throw new InstallationException('服务器环境检查未通过。');
 
         $installGuard = fopen(runtime_path() . 'installing.lock', 'c+');
         if ($installGuard === false || !flock($installGuard, LOCK_EX | LOCK_NB)) {
             if (is_resource($installGuard)) fclose($installGuard);
-            throw new RuntimeException('另一个安装过程正在运行，请稍后再试。');
+            throw new InstallationException('另一个安装过程正在运行，请稍后再试。');
         }
 
         try {
+            clearstatcache(true, $this->lockPath());
+            if ($this->isLocked()) throw new InstallationException('程序已安装，请直接登录后台。');
             $values = $this->validate($input);
             $pdo = $this->connect($values);
             $version = (string) $pdo->query('SELECT VERSION()')->fetchColumn();
             if (!MySqlCompatibility::supports($version)) {
-                throw new RuntimeException('需要 ' . MySqlCompatibility::requirement() . '，当前版本为 ' . ($version ?: '未知') . '。');
+                throw new InstallationException('需要 ' . MySqlCompatibility::requirement() . '，当前版本为 ' . ($version ?: '未知') . '。');
             }
 
             $existing = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'ffx\\_%'")->fetchColumn();
             if ($existing > 0) {
-                throw new RuntimeException('目标数据库已存在 ffx_ 数据表，为防止覆盖已停止安装。');
+                throw new InstallationException('目标数据库已存在 ffx_ 数据表，为防止覆盖已停止安装。');
             }
 
             $environment = $this->buildEnvironment($values);
-            $temporaryEnvironment = root_path() . '.env.installing';
-            if (file_put_contents($temporaryEnvironment, $environment, LOCK_EX) === false) {
-                throw new RuntimeException('无法写入临时环境配置。');
-            }
-            @chmod($temporaryEnvironment, 0600);
             $environmentPath = root_path() . '.env';
+            if (is_link($environmentPath)) throw new InstallationException('安装时不能覆盖链接配置文件。');
+            $previous = is_file($environmentPath) ? file_get_contents($environmentPath) : null;
+            if ($previous === false) throw new InstallationException('无法读取现有配置，安装已停止。');
+            $temporaryEnvironment = $this->privateTemp($environmentPath, $environment);
             $environmentActivated = false;
 
             try {
@@ -105,15 +105,20 @@ final class WebInstaller
                 $this->saveSiteSettings($pdo, $values);
 
                 if (!@rename($temporaryEnvironment, $environmentPath)) {
-                    throw new RuntimeException('数据库已完成，但 .env 配置无法生效，请检查站点根目录权限。');
+                    throw new InstallationException('数据库已完成，但 .env 配置无法生效，请检查站点根目录权限。');
                 }
                 $environmentActivated = true;
-                @chmod($environmentPath, 0600);
                 $this->writeLock($version);
             } catch (Throwable $exception) {
                 @unlink($temporaryEnvironment);
-                if ($environmentActivated) @unlink($environmentPath);
-                $this->rollbackFreshSchema($pdo);
+                try {
+                    if ($environmentActivated) {
+                        if ($previous !== null) $this->savePrivateFile($environmentPath, $previous);
+                        elseif (is_file($environmentPath) && !unlink($environmentPath)) throw new InstallationException('恢复安装前的环境配置失败。');
+                    }
+                } finally {
+                    $this->rollbackFreshSchema($pdo);
+                }
                 throw $exception;
             }
 
@@ -153,33 +158,33 @@ final class WebInstaller
             'meilisearch_key' => (string) ($input['meilisearch_key'] ?? ''),
         ];
 
-        if ($values['site_name'] === '') throw new RuntimeException('请填写站点名称。');
+        if ($values['site_name'] === '') throw new InstallationException('请填写站点名称。');
         if ($values['app_url'] !== '') {
             $url = parse_url($values['app_url']);
             if (!filter_var($values['app_url'], FILTER_VALIDATE_URL) || !in_array($url['scheme'] ?? '', ['http', 'https'], true)
                 || isset($url['user']) || isset($url['query']) || isset($url['fragment']) || !empty($url['path'])) {
-                throw new RuntimeException('请填写完整站点地址，例如 https://example.com 或 http://example.com:88。');
+                throw new InstallationException('请填写完整站点地址，例如 https://example.com 或 http://example.com:88。');
             }
         }
-        if ($values['db_host'] === '' || !preg_match('/^\d{1,5}$/', $values['db_port']) || (int) $values['db_port'] > 65535) throw new RuntimeException('数据库主机或端口不正确。');
-        if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $values['db_name'])) throw new RuntimeException('数据库名只能包含字母、数字和下划线。');
-        if ($values['db_user'] === '') throw new RuntimeException('请填写数据库用户名。');
-        if (!preg_match('/^[A-Za-z0-9_.@-]{3,80}$/', $values['admin_username'])) throw new RuntimeException('管理员用户名需为 3-80 位字母、数字或 _ . @ -。');
-        if ($values['admin_email'] !== '' && filter_var($values['admin_email'], FILTER_VALIDATE_EMAIL) === false) throw new RuntimeException('管理员邮箱格式不正确。');
-        if (mb_strlen($values['admin_password']) < 12) throw new RuntimeException('管理员密码至少 12 位。');
-        if (strlen($values['admin_password']) > PasswordHasher::MAX_BYTES) throw new RuntimeException('管理员密码不得超过 200 字节。');
-        if (!hash_equals($values['admin_password'], $values['admin_password_confirm'])) throw new RuntimeException('两次输入的管理员密码不一致。');
-        if (!in_array($values['cache_driver'], ['file', 'redis'], true)) throw new RuntimeException('缓存驱动不正确。');
-        if (!in_array($values['search_driver'], ['mysql', 'meilisearch'], true)) throw new RuntimeException('搜索驱动不正确。');
-        if ($values['cache_driver'] === 'redis' && $values['redis_host'] === '') throw new RuntimeException('启用 Redis 时请填写 Redis 主机。');
+        if ($values['db_host'] === '' || !preg_match('/^\d{1,5}$/', $values['db_port']) || (int) $values['db_port'] > 65535) throw new InstallationException('数据库主机或端口不正确。');
+        if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $values['db_name'])) throw new InstallationException('数据库名只能包含字母、数字和下划线。');
+        if ($values['db_user'] === '') throw new InstallationException('请填写数据库用户名。');
+        if (!preg_match('/^[A-Za-z0-9_.@-]{3,80}$/', $values['admin_username'])) throw new InstallationException('管理员用户名需为 3-80 位字母、数字或 _ . @ -。');
+        if ($values['admin_email'] !== '' && filter_var($values['admin_email'], FILTER_VALIDATE_EMAIL) === false) throw new InstallationException('管理员邮箱格式不正确。');
+        if (mb_strlen($values['admin_password']) < 12) throw new InstallationException('管理员密码至少 12 位。');
+        if (strlen($values['admin_password']) > PasswordHasher::MAX_BYTES) throw new InstallationException('管理员密码不得超过 200 字节。');
+        if (!hash_equals($values['admin_password'], $values['admin_password_confirm'])) throw new InstallationException('两次输入的管理员密码不一致。');
+        if (!in_array($values['cache_driver'], ['file', 'redis'], true)) throw new InstallationException('缓存驱动不正确。');
+        if (!in_array($values['search_driver'], ['mysql', 'meilisearch'], true)) throw new InstallationException('搜索驱动不正确。');
+        if ($values['cache_driver'] === 'redis' && $values['redis_host'] === '') throw new InstallationException('启用 Redis 时请填写 Redis 主机。');
         if ($values['search_driver'] === 'meilisearch') {
             $parts = parse_url($values['meilisearch_host']);
             if (!is_array($parts) || ($parts['host'] ?? '') === '' || !in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true)) {
-                throw new RuntimeException('启用 Meilisearch 时请填写完整的 HTTP/HTTPS 服务地址。');
+                throw new InstallationException('启用 Meilisearch 时请填写完整的 HTTP/HTTPS 服务地址。');
             }
         }
-        if (!preg_match('/^\d{1,5}$/', $values['redis_port']) || (int) $values['redis_port'] > 65535) throw new RuntimeException('Redis 端口不正确。');
-        if (!preg_match('/^\d+$/', $values['redis_db']) || (int) $values['redis_db'] > 15) throw new RuntimeException('Redis 数据库需为 0-15。');
+        if (!preg_match('/^\d{1,5}$/', $values['redis_port']) || (int) $values['redis_port'] > 65535) throw new InstallationException('Redis 端口不正确。');
+        if (!preg_match('/^\d+$/', $values['redis_db']) || (int) $values['redis_db'] > 15) throw new InstallationException('Redis 数据库需为 0-15。');
         return $values;
     }
 
@@ -194,7 +199,7 @@ final class WebInstaller
             return new PDO($serverDsn . ';dbname=' . $values['db_name'], $values['db_user'], $values['db_pass'], $options);
         } catch (PDOException $exception) {
             Log::error('安装程序数据库连接或创建失败', ['exception' => $exception->getMessage()]);
-            throw new RuntimeException('数据库连接或创建失败，请检查主机、端口、库名和账号权限。', 0, $exception);
+            throw new InstallationException('数据库连接或创建失败，请检查主机、端口、库名和账号权限。', 0, $exception);
         }
     }
 
@@ -267,7 +272,7 @@ final class WebInstaller
             'SITE_NAME' => $values['site_name'], 'DB_DRIVER' => 'mysql', 'DB_TYPE' => 'mysql', 'DB_HOST' => $values['db_host'],
             'DB_NAME' => $values['db_name'], 'DB_USER' => $values['db_user'], 'DB_PASS' => $values['db_pass'], 'DB_PORT' => $values['db_port'],
             'DB_CHARSET' => 'utf8mb4', 'DB_PREFIX' => 'ffx_', 'CACHE_DRIVER' => $values['cache_driver'], 'REDIS_HOST' => $values['redis_host'],
-            'REDIS_PORT' => $values['redis_port'], 'REDIS_PASSWORD' => $values['redis_password'], 'REDIS_DB' => $values['redis_db'], 'REDIS_PREFIX' => 'ff85:',
+            'REDIS_PORT' => $values['redis_port'], 'REDIS_PASSWORD' => $values['redis_password'], 'REDIS_DB' => $values['redis_db'], 'REDIS_PREFIX' => 'ff85:' . bin2hex(random_bytes(12)) . ':',
             'SEARCH_DRIVER' => $values['search_driver'], 'SEARCH_FALLBACK' => 'mysql', 'MEILISEARCH_HOST' => $values['meilisearch_host'],
             'MEILISEARCH_KEY' => $values['meilisearch_key'], 'MEILISEARCH_INDEX' => 'feifeicms_media', 'SESSION_DRIVER' => $cacheIsRedis ? 'cache' : 'file',
             'SESSION_STORE' => $cacheIsRedis ? 'redis' : '', 'SESSION_NAME' => 'FFSESSID', 'COOKIE_SECURE' => str_starts_with(strtolower($values['app_url']), 'https://') ? 'true' : 'false',
@@ -281,7 +286,7 @@ final class WebInstaller
     private function quoteEnvironmentValue(string $value): string
     {
         if (str_contains($value, "\0") || str_contains($value, "\n") || str_contains($value, "\r")) {
-            throw new RuntimeException('配置值不能包含换行或空字节。');
+            throw new InstallationException('配置值不能包含换行或空字节。');
         }
         return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $value) . '"';
     }
@@ -293,10 +298,35 @@ final class WebInstaller
             'version' => (string) config('feifei.version_id'),
             'database' => $databaseVersion,
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        if (file_put_contents($this->lockPath(), $payload . PHP_EOL, LOCK_EX) === false) {
-            throw new RuntimeException('无法写入安装锁 runtime/install.lock。');
+        $this->savePrivateFile($this->lockPath(), $payload . PHP_EOL);
+    }
+
+    private function privateTemp(string $target, string $contents): string
+    {
+        $path = $target . '.' . bin2hex(random_bytes(12)) . '.tmp';
+        $handle = @fopen($path, 'xb');
+        if ($handle === false) throw new InstallationException('无法创建安装临时文件，请检查目录权限。');
+        $complete = false;
+        try {
+            if (!chmod($path, 0600) || fwrite($handle, $contents) !== strlen($contents) || !fflush($handle)) {
+                throw new InstallationException('无法完整写入安装配置或安装锁。');
+            }
+            $complete = true;
+            return $path;
+        } finally {
+            fclose($handle);
+            if (!$complete) @unlink($path);
         }
-        @chmod($this->lockPath(), 0600);
+    }
+
+    private function savePrivateFile(string $target, string $contents): void
+    {
+        $temporary = $this->privateTemp($target, $contents);
+        try {
+            if (!@rename($temporary, $target)) throw new InstallationException('无法保存 ' . basename($target) . '，请检查目录权限。');
+        } finally {
+            if (is_file($temporary)) @unlink($temporary);
+        }
     }
 
     private function lockPath(): string

@@ -55,16 +55,18 @@ final class VodProvider extends BaseController
         $exportable = $this->settings->bool('admin.collection.api_download_enabled')
             ? array_filter($rows, static fn (array $row): bool => ($row['access_mode'] ?? 'free') === 'free') : [];
         $playback = $exportable === [] ? [] : $this->playbackByMedia(array_column($exportable, 'id'));
+        $hasPlayback = false;
         $result = [];
         foreach ($rows as $row) {
             $mapped = $this->mapBase($row);
             $mapped += $playback[(int) $row['id']] ?? ['vod_play_from' => '', 'vod_play_url' => ''];
+            $hasPlayback = $hasPlayback || $mapped['vod_play_url'] !== '';
             $mapped['vod_content'] = (string) ($row['content'] ?? '');
             $mapped['vod_blurb'] = (string) ($row['summary'] ?? '');
             $result[] = $mapped;
         }
 
-        return $this->jsonEnvelope($this->envelope($result, $total, $page, $limit));
+        return $this->jsonEnvelope($this->envelope($result, $total, $page, $limit), $hasPlayback);
     }
 
     private function filteredQuery()
@@ -102,14 +104,16 @@ final class VodProvider extends BaseController
     }
 
     /** @param array<string, mixed> $payload */
-    private function jsonEnvelope(array $payload): Response
+    private function jsonEnvelope(array $payload, bool $hasPlayback = false): Response
     {
         $json = json($payload);
         $etag = '"' . hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)) . '"';
+        $headers = ['ETag' => $etag, 'Cache-Control' => $hasPlayback
+            ? 'private, no-store' : 'public, max-age=15, stale-while-revalidate=30'];
         if (trim((string) $this->request->header('if-none-match', '')) === $etag) {
-            return response('', 304)->header(['ETag' => $etag, 'Cache-Control' => 'public, max-age=15, stale-while-revalidate=30']);
+            return response('', 304)->header($headers);
         }
-        return $json->header(['ETag' => $etag, 'Cache-Control' => 'public, max-age=15, stale-while-revalidate=30']);
+        return $json->header($headers);
     }
 
     /** @param array<string, mixed> $row */

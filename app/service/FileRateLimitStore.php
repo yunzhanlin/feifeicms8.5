@@ -14,6 +14,7 @@ final class FileRateLimitStore
 
     public function attempts(string $key): int
     {
+        if (!is_file($this->path($key))) return 0;
         return $this->withLock($key, static function (array $state): array {
             return [$state, (int) ($state['attempts'] ?? 0)];
         });
@@ -29,8 +30,8 @@ final class FileRateLimitStore
 
     public function clear(string $key): void
     {
-        $path = $this->path($key);
-        if (is_file($path)) @unlink($path);
+        // Never unlink a lock file while another worker may be waiting on its inode.
+        if (is_file($this->path($key))) $this->withLock($key, static fn (array $state): array => [[], null]);
     }
 
     /**
@@ -50,13 +51,11 @@ final class FileRateLimitStore
             $state = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
             if (!is_array($state) || (int) ($state['expires'] ?? 0) <= time()) $state = [];
             [$next, $result] = $callback($state);
-            ftruncate($handle, 0);
-            rewind($handle);
-            if ($next !== []) {
-                fwrite($handle, json_encode($next, JSON_THROW_ON_ERROR));
-                fflush($handle);
+            $encoded = $next !== [] ? json_encode($next, JSON_THROW_ON_ERROR) : '';
+            if ($encoded !== $raw && (!rewind($handle) || !ftruncate($handle, 0)
+                || ($encoded !== '' && fwrite($handle, $encoded) !== strlen($encoded)) || !fflush($handle))) {
+                throw new \RuntimeException('无法保存限流状态');
             }
-            flock($handle, LOCK_UN);
             return $result;
         } finally {
             fclose($handle);
@@ -65,7 +64,7 @@ final class FileRateLimitStore
 
     private function ensureDirectory(): void
     {
-        if (!is_dir($this->directory) && !mkdir($this->directory, 0700, true) && !is_dir($this->directory)) {
+        if (!is_dir($this->directory) && !@mkdir($this->directory, 0700, true) && !is_dir($this->directory)) {
             throw new \RuntimeException('无法创建限流状态目录');
         }
         @chmod($this->directory, 0700);

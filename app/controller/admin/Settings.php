@@ -102,7 +102,7 @@ final class Settings extends BaseController
             try {
                 $this->app->make(\app\service\RuntimeCacheSettings::class)->validate([
                     'driver' => trim((string) $this->request->post('driver', config('cache.default', 'file'))),
-                    'prefix' => trim((string) $this->request->post('prefix', 'feifeicms:')),
+                    'prefix' => trim((string) $this->request->post('prefix', $definition['groups']['缓存驱动']['prefix']['default'])),
                     'ttl' => (string) max(0, (int) $this->request->post('ttl', 3600)),
                 ]);
             } catch (\Throwable $exception) {
@@ -202,6 +202,10 @@ final class Settings extends BaseController
                     'secret' => true, 'help' => '用于采集分集剧情、演员和角色。此密钥只发给 TMDB。',
                 ],
             ];
+        }
+        if ($section === 'cache') {
+            $prefix = (string) config('cache.stores.redis.prefix', '');
+            if ($prefix !== '') $definition['groups']['缓存驱动']['prefix']['default'] = $prefix;
         }
         if ($section !== 'base') return $definition;
         $definition['groups']['安装统计'] = [

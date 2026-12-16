@@ -27,11 +27,39 @@ final class AuditLogger
         ]);
     }
 
+    private static function sensitive(string $name): bool
+    {
+        $name = strtolower(str_replace('-', '_', $name));
+        return (bool) preg_match('/password|passwd|secret|token|cookie|credential|app_?key|api_?key|auth_?key|authorization|(?:^|[_.])(?:pass|pwd|search_key|session_?id|private_key|access_key|meilisearch_key)$/', $name);
+    }
+
+    /** Keep the endpoint useful for diagnosis without storing signed URLs or credentials. */
+    public static function safeText(string $text): string
+    {
+        return preg_replace_callback('~https?://[^\s<>"\x27]+~i', static function (array $match): string {
+            $url = $match[0];
+            $base = substr($url, 0, strcspn($url, '?#'));
+            return preg_replace('~^(https?://)[^/]*@~i', '$1', $base) . ($url !== $base ? '?[redacted]' : '');
+        }, $text) ?? '[redacted]';
+    }
+
     public static function redact(array $data): array
     {
+        $setting = $data['setting_key'] ?? null;
         foreach ($data as $key => $value) {
-            if (is_string($key) && preg_match('/(?:password|passwd|(?:^|[_.])pass$|secret|token|cookie|appkey|api_?key|auth_?key|credential|(?:^|[_.])search_key$)/i', $key)) $data[$key] = '[redacted]';
-            elseif (is_array($value)) $data[$key] = self::redact($value);
+            if ((is_string($key) && self::sensitive($key))
+                || ($key === 'setting_value' && is_string($setting) && self::sensitive($setting))) {
+                $data[$key] = '[redacted]';
+            } elseif (is_array($value)) {
+                $data[$key] = self::redact($value);
+            } elseif (is_string($value)) {
+                if (in_array($key, ['config', 'settings', 'headers'], true) && is_array($decoded = json_decode($value, true))) {
+                    $safe = self::redact($decoded);
+                    if ($safe !== $decoded) $data[$key] = json_encode($safe, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+                } else {
+                    $data[$key] = self::safeText($value);
+                }
+            }
         }
         return $data;
     }

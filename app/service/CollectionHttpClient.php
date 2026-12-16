@@ -49,7 +49,10 @@ final class CollectionHttpClient
                 if ($attempt < $attempts) usleep(200000 * $attempt);
             }
         }
-        if ($last !== null || !isset($response)) throw new \RuntimeException('采集请求失败：' . ($last?->getMessage() ?? '未知错误'), 0, $last);
+        if ($last !== null || !isset($response)) {
+            $detail = AuditLogger::safeText($last?->getMessage() ?? '未知错误');
+            throw new \RuntimeException('采集请求失败：' . mb_substr($detail, 0, 300), 0, $last);
+        }
         try {
             if ($response->getStatusCode() !== 200) {
                 throw new \RuntimeException('采集源返回 HTTP ' . $response->getStatusCode());

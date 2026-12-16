@@ -10,7 +10,7 @@ declare(strict_types=1);
  */
 return [
     'name' => 'FeiFeiCMS',
-    'version' => '8.5.261216.3',
-    'display' => '8.5.261216.3',
+    'version' => '8.5.261216.4',
+    'display' => '8.5.261216.4',
     'channel' => 'stable',
 ];

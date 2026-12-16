@@ -5,6 +5,7 @@ namespace app\controller;
 
 use app\BaseController;
 use app\service\CsrfToken;
+use app\service\InstallationException;
 use app\service\WebInstaller;
 use think\Response;
 use Throwable;
@@ -36,8 +37,15 @@ final class Install extends BaseController
                 'themeDownload' => $this->themeDownload(),
                 'version' => (string) config('feifei.version'),
             ]);
-        } catch (Throwable $exception) {
+        } catch (InstallationException $exception) {
             return $this->form($values, $exception->getMessage(), 422);
+        } catch (Throwable $exception) {
+            $reference = bin2hex(random_bytes(6));
+            \think\facade\Log::error('安装异常 ' . $reference, [
+                'type' => $exception::class, 'code' => $exception->getCode(),
+                'source' => basename($exception->getFile()) . ':' . $exception->getLine(),
+            ]);
+            return $this->form($values, '安装出现异常，请检查数据库及目录权限，并查看服务器日志。参考编号 ' . $reference, 500);
         }
     }
 
