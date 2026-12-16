@@ -128,10 +128,12 @@
                 append(finished.message);
                 document.getElementById('legacy-password').value = '';
             }
+            if (!stopped) window.ffAdminNotice(totals.errors ? '处理完成，部分记录失败' : '提交成功', totals.errors > 0);
             if (dryRun && !stopped) append('只读验证完成，没有写入 8.5 数据库。');
             if (stopped) append('已暂停。再次点击“开始/继续升级”会安全跳过已迁移且未变化的数据。');
         } catch (error) {
             summary.textContent = `失败：${error.message}`;
+            window.ffAdminNotice(summary.textContent, true);
             append(`失败：${error.message}`);
         } finally {
             start.disabled = false; dry.disabled = false; preflight.disabled = false; stop.disabled = true;
@@ -140,7 +142,16 @@
 
     same.addEventListener('change', setRemoteFields);
     document.getElementById('legacy-select-all').addEventListener('change', (event) => document.querySelectorAll('.legacy-module').forEach((input) => input.checked = event.target.checked));
-    preflight.addEventListener('click', () => doPreflight().catch((error) => { summary.textContent = `失败：${error.message}`; append(`失败：${error.message}`); }));
+    preflight.addEventListener('click', async () => {
+        try {
+            await doPreflight();
+            window.ffAdminNotice('预检通过');
+        } catch (error) {
+            summary.textContent = `失败：${error.message}`;
+            window.ffAdminNotice(summary.textContent, true);
+            append(summary.textContent);
+        }
+    });
     start.addEventListener('click', () => run(false));
     dry.addEventListener('click', () => run(true));
     stop.addEventListener('click', () => { stopped = true; stop.disabled = true; });

@@ -110,7 +110,7 @@ final class Collections extends BaseController
 
     public function store(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $data = $this->payload();
         if (Db::table('ffx_collection_sources')->where('resource_type', $data['resource_type'])->where('endpoint', $data['endpoint'])->count() > 0) {
             throw new HttpException(422, '该资源库地址已存在；如已删除，请先在资源库回收站恢复后编辑');
@@ -124,7 +124,7 @@ final class Collections extends BaseController
 
     public function update(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $data = $this->payload();
         $data['updated_at'] = gmdate('Y-m-d H:i:s');
         $before = Db::transaction(function () use ($id, &$data): array {
@@ -139,7 +139,7 @@ final class Collections extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = Db::transaction(function () use ($id): array {
             // Workers and schedulers take this parent lock before claiming work.
             $source = Db::table('ffx_collection_sources')->where('id', $id)->lock(true)->find();
@@ -160,7 +160,7 @@ final class Collections extends BaseController
 
     public function restore(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = Db::transaction(function () use ($id): array {
             $source = Db::table('ffx_collection_sources')->where('id', $id)->lock(true)->find();
             if ($source === null) throw new HttpException(404, '采集源不存在');
@@ -176,7 +176,7 @@ final class Collections extends BaseController
 
     public function mapping(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $posted = (array) $this->request->post('mapping', []);
         $validLocalIds = array_map('intval', array_column($this->localCategories(), 'id'));
         $mapping = $this->categoryMap->normalize($posted, $validLocalIds);
@@ -198,7 +198,7 @@ final class Collections extends BaseController
 
     public function queue(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $this->requireSource($id);
         $page = max(1, (int) $this->request->post('page', 1));
         $limit = min(100, max(1, (int) $this->request->post('limit', $this->settings->int('admin.collection.batch_size', 50, 1, 100))));
@@ -240,6 +240,7 @@ final class Collections extends BaseController
                 $result = $this->runner->run((int) $jobId);
                 $this->audit->record('collection_job.execute', 'collection_job', $jobId, null, $result);
             } catch (Throwable $exception) {
+                $this->request->withMiddleware(['submissionError' => '采集失败，请查看任务记录']);
                 Db::table('ffx_collection_jobs')->where('id', $jobId)->where('state', 'queued')->update([
                     'state' => 'failed', 'error_count' => 1,
                     'error_message' => mb_substr($exception->getMessage(), 0, 2000),
@@ -253,7 +254,7 @@ final class Collections extends BaseController
 
     public function execute(int $jobId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $progress = (int) $this->request->post('progress', 0) === 1;
         $expectedPage = $progress ? max(1, (int) $this->request->post('page', 1)) : null;
         // Finish recording the current page even if the browser closes it.
@@ -264,6 +265,7 @@ final class Collections extends BaseController
             $this->audit->record('collection_job.execute', 'collection_job', $jobId, null, $result);
         } catch (Throwable $exception) {
             $interrupted = true;
+            $this->request->withMiddleware(['submissionError' => '采集失败，请查看任务记录']);
             $this->audit->record('collection_job.fail', 'collection_job', $jobId, null, ['error' => $exception->getMessage()]);
         }
         if ($progress && $this->request->isAjax()) {
@@ -276,7 +278,7 @@ final class Collections extends BaseController
 
     public function retry(int $jobId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $job = Db::table('ffx_collection_jobs')->where('id', $jobId)->find();
         if ($job === null) {
             throw new HttpException(404, '任务不存在');
@@ -431,12 +433,5 @@ final class Collections extends BaseController
     private function resourceType(string $value): string
     {
         return $value === 'scenario' ? 'scenario' : 'video';
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

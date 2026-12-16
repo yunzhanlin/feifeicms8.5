@@ -18,7 +18,7 @@
         <label>来源 <select name="provider"><option value="tvzn">TVZN 电视指南</option><option value="tmdb">TMDB</option><option value="both">TVZN + TMDB</option></select></label>
         <label><input type="checkbox" name="plots" value="1" checked> 分集剧情</label>
         <label><input type="checkbox" name="cast" value="1" checked> 演员与角色</label>
-        <label>新增剧情 <select name="plot_status"><option value="draft">隐藏</option><option value="published">显示</option></select></label>
+        <label>新增剧情 <select name="plot_status"><option value="published">显示</option><option value="draft">隐藏</option></select></label>
         <button type="submit" data-batch-start>一键批量采集</button>
         <button type="button" data-batch-pause disabled>暂停</button>
         <button type="button" data-batch-reset>重置进度</button>

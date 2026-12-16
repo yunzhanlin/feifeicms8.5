@@ -36,7 +36,7 @@ final class Administrators extends BaseController
 
     public function store(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $username = trim((string) $this->request->post('username', ''));
         $password = (string) $this->request->post('password', '');
         if ($username === '' || mb_strlen($username) > 80 || mb_strlen($password) < 12 || strlen($password) > PasswordHasher::MAX_BYTES) {
@@ -59,7 +59,7 @@ final class Administrators extends BaseController
 
     public function update(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireAdmin($id);
         $username = trim((string) $this->request->post('username', ''));
         if ($username === '' || mb_strlen($username) > 80 || Db::table('ffx_admins')->where('username', $username)->where('id', '<>', $id)->count() > 0) {
@@ -96,7 +96,7 @@ final class Administrators extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         if ($id === (int) Session::get('admin_id', 0)) {
             return response('不能删除当前登录的管理员', 422);
         }
@@ -150,10 +150,5 @@ final class Administrators extends BaseController
         $row = Db::table('ffx_admins')->where('id', $id)->find();
         if ($row === null) throw new HttpException(404, '管理员不存在');
         return $row;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) throw new HttpException(419, '请求已过期');
     }
 }

@@ -45,7 +45,7 @@ final class Playback extends BaseController
 
     public function storeSource(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $this->requireMedia($id);
         $key = strtolower(trim((string) $this->request->post('source_key', '')));
         if (!preg_match('/^[a-z0-9][a-z0-9_.-]{0,79}$/D', $key)) {
@@ -73,7 +73,7 @@ final class Playback extends BaseController
 
     public function updateSource(int $id, int $sourceId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $source = $this->requireSource($id, $sourceId);
         $parserKey = PlaybackPlayerRegistry::sourceKey(['source_key' => $source['source_key'], 'parser_key' => $this->request->post('parser_key', '')]);
         $status = $this->request->post('status', 'disabled') === 'enabled' ? 'enabled' : 'disabled';
@@ -92,7 +92,7 @@ final class Playback extends BaseController
 
     public function deleteSource(int $id, int $sourceId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $source = $this->requireSource($id, $sourceId);
         Db::table('ffx_play_sources')->where('id', $sourceId)->delete();
         $this->audit->record('play_source.delete', 'play_source', $sourceId, $source, null);
@@ -101,13 +101,13 @@ final class Playback extends BaseController
 
     public function storeEpisode(int $id, int $sourceId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         return $this->saveEpisode($id, $sourceId);
     }
 
     public function updateEpisode(int $id, int $sourceId, int $episodeId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         return $this->saveEpisode($id, $sourceId, $episodeId);
     }
 
@@ -138,18 +138,11 @@ final class Playback extends BaseController
 
     public function deleteEpisode(int $id, int $sourceId, int $episodeId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireEpisode($id, $sourceId, $episodeId);
         Db::table('ffx_episodes')->where('id', $episodeId)->delete();
         $this->audit->record('episode.delete', 'episode', $episodeId, $before, null);
         return redirect('/admin/vod/' . $id . '/playback');
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 
     private function requireMedia(int $id): array

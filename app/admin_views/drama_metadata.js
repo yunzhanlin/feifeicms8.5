@@ -100,9 +100,11 @@
                 if (running && !progress.done && !result.done) await new Promise((resolve) => setTimeout(resolve, 800));
             }
             state.textContent = (progress.done ? '批次完成。' : '已暂停，可继续。') + summary(progress);
+            if (progress.done) window.ffAdminNotice(state.textContent, Boolean(progress.tally.failed));
             start.textContent = progress.done ? '重新采集' : '继续采集';
         } catch (error) {
             state.textContent = error instanceof Error ? error.message : '采集请求失败';
+            window.ffAdminNotice(state.textContent, true);
             addLog(state.textContent);
             start.textContent = '继续采集';
         } finally {

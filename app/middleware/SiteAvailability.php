@@ -19,6 +19,11 @@ final class SiteAvailability
     {
         $path = ltrim(strtolower($request->pathinfo()), '/');
         $entry = strtolower(basename((string) $request->baseFile()));
+        if ($path === '' && $request->isGet() && is_file(root_path() . 'public/install.php')
+            && !is_file(runtime_path() . 'install.lock') && !is_file(root_path() . '.env')
+            && (string) config('database.connections.mysql.database', '') === '') {
+            return redirect('/install.php');
+        }
         $allowed = $entry === 'admin.php'
             || $path === 'health'
             || $path === 'install'

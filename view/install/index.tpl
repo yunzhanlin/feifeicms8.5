@@ -47,9 +47,13 @@
         </div>
 
         <h2>缓存与搜索</h2>
+        <p class="install-note">普通宝塔站点可直接使用文件缓存和 MySQL 搜索，其他连接参数留空。</p>
         <div class="form-grid">
             <div class="form-row"><label for="cache_driver">缓存驱动</label><select id="cache_driver" name="cache_driver"><option value="file" {if $values.cache_driver === 'file'}selected{/if}>文件</option><option value="redis" {if $values.cache_driver === 'redis'}selected{/if}>Redis</option></select></div>
             <div class="form-row"><label for="search_driver">搜索驱动</label><select id="search_driver" name="search_driver"><option value="mysql" {if $values.search_driver === 'mysql'}selected{/if}>MySQL</option><option value="meilisearch" {if $values.search_driver === 'meilisearch'}selected{/if}>Meilisearch</option></select></div>
+        </div>
+        <details {if $values.cache_driver == 'redis' || $values.search_driver == 'meilisearch'}open{/if}><summary>Redis 和 Meilisearch 连接参数（可选）</summary>
+        <div class="form-grid">
             <div class="form-row"><label for="redis_host">Redis 主机</label><input id="redis_host" name="redis_host" value="{$values.redis_host|htmlspecialchars|raw}"></div>
             <div class="form-row"><label for="redis_port">Redis 端口</label><input id="redis_port" name="redis_port" value="{$values.redis_port|htmlspecialchars|raw}" inputmode="numeric"></div>
             <div class="form-row"><label for="redis_password">Redis 密码</label><input id="redis_password" name="redis_password" type="password" value="" autocomplete="new-password"></div>
@@ -57,9 +61,9 @@
             <div class="form-row"><label for="meilisearch_host">Meilisearch 地址</label><input id="meilisearch_host" name="meilisearch_host" value="{$values.meilisearch_host|htmlspecialchars|raw}"></div>
             <div class="form-row"><label for="meilisearch_key">Meilisearch Key</label><input id="meilisearch_key" name="meilisearch_key" type="password" value="" autocomplete="new-password"></div>
         </div>
+        </details>
         <p class="install-note">安装器只接受空的目标库；检测到任何 ffx_ 数据表都会停止，不会覆盖。</p>
         <div class="install-actions"><button type="submit" {if !$ready}disabled{/if}>开始安装</button></div>
-        <p>程序默认发送安装统计。安装后可在后台「全局配置」关闭后续上报。</p>
 </form>
 </main>
 </body>

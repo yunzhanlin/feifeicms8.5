@@ -1,4 +1,72 @@
 (() => {
+    let timer;
+    const notice = (message, failed = false) => {
+        let banner = document.getElementById('admin-feedback');
+        if (!banner) {
+            banner = document.createElement('button');
+            banner.id = 'admin-feedback';
+            banner.type = 'button';
+            banner.title = '点击关闭';
+            banner.addEventListener('click', () => banner.remove());
+            (document.querySelector('dialog[open]') || document.body).appendChild(banner);
+        }
+        banner.className = failed ? 'is-error' : '';
+        banner.setAttribute('role', failed ? 'alert' : 'status');
+        banner.textContent = message;
+        clearTimeout(timer);
+        timer = setTimeout(() => banner.remove(), failed ? 6500 : 2500);
+    };
+    window.ffAdminNotice = notice;
+    const message = document.body.dataset.adminFeedback;
+    if (message) notice(message, /失败|过期/.test(message));
+    try {
+        const saved = sessionStorage.getItem('ff:quick-feedback');
+        if (saved) {
+            sessionStorage.removeItem('ff:quick-feedback');
+            notice(saved);
+        }
+    } catch {}
+
+    window.ffAdminPost = async (url, body) => {
+        try {
+            const response = await fetch(url, {
+                method: 'POST', body, credentials: 'same-origin',
+                headers: {Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest'}
+            });
+            const result = await response.json().catch(() => null);
+            if (!response.ok || !result || result.ok === false) {
+                const token = document.querySelector('[data-admin-login] [name="_token"]');
+                if (token && result?.csrf) token.value = result.csrf;
+                throw new Error(result?.message || result?.error || '请求失败（HTTP ' + response.status + '）');
+            }
+            if (result.data?.failed || result.data?.state === 'failed') {
+                notice(result.message || '提交失败', true);
+            } else if (result.data?.done !== false && !url.endsWith('/quick')) {
+                notice('提交成功');
+            }
+            return result;
+        } catch (error) {
+            notice('提交失败：' + (error instanceof TypeError ? '连接中断，请刷新页面后重试' : error.message), true);
+            throw error;
+        }
+    };
+
+    const login = document.querySelector('[data-admin-login]');
+    login?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const button = login.querySelector('button[type="submit"]');
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+            const result = await window.ffAdminPost(login.action, new URLSearchParams(new FormData(login)));
+            if (result.ok) window.location.assign('/admin');
+        } catch {
+            button.disabled = false;
+        }
+    });
+})();
+
+(() => {
     const path = window.location.pathname.replace(/\/$/, '') || '/';
     const query = new URLSearchParams(window.location.search);
     let section = path === '/admin' ? 'system' : 'home';
@@ -235,12 +303,7 @@
             }
             control.dispatchEvent(new Event('change', { bubbles: true }));
         };
-        const requestJson = async (url, body) => {
-            const response = await fetch(url, { method: 'POST', body, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-            const payload = await response.json().catch(() => ({ ok: false, message: `请求失败（HTTP ${response.status}）` }));
-            if (!response.ok || payload.ok === false) throw new Error(payload.message || `请求失败（HTTP ${response.status}）`);
-            return payload;
-        };
+        const requestJson = window.ffAdminPost;
         const renumber = () => {
             Array.from(list?.querySelectorAll('.legacy-play-source-row') || []).forEach((row, index) => {
                 const label = row.querySelector('.tl');
@@ -526,8 +589,7 @@
         say('正在启动后台更新…');
         try {
             const body = new URLSearchParams({ _token: token, tag: release.tag });
-            const response = await fetch('/admin/tools/version/start', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
-            const data = await response.json();
+            const data = await window.ffAdminPost('/admin/tools/version/start', body);
             if (!data.ok) throw new Error(data.error || '无法启动更新');
             say(data.job.message);
             watch();
@@ -559,12 +621,7 @@
 })();
 
 (() => {
-    const postForm = async (url, body) => {
-        const response = await fetch(url, { method: 'POST', body, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-        const payload = await response.json().catch(() => ({ ok: false, message: `请求失败（HTTP ${response.status}）` }));
-        if (!response.ok || payload.ok === false) throw new Error(payload.message || `请求失败（HTTP ${response.status}）`);
-        return payload;
-    };
+    const postForm = window.ffAdminPost;
     const addLog = (form, message, failed = false) => {
         const log = form.parentElement?.querySelector('[data-tool-log]') || document.querySelector('[data-tool-log]');
         if (!log) return;
@@ -587,7 +644,7 @@
         };
         const requireSelection = () => {
             const boxes = checked();
-            if (boxes.length === 0) setStatus('请先选择视频', true);
+            if (boxes.length === 0) window.ffAdminNotice('请先选择视频', true);
             return boxes;
         };
 
@@ -619,7 +676,8 @@
                 boxes.forEach((box) => {
                     const id = box.dataset.vodId || box.value;
                     const title = box.dataset.vodTitle || '';
-                    const url = mode === 'query' ? `/admin/vod?wd=${encodeURIComponent(title.slice(0, 40))}` : `/admin/vod/${encodeURIComponent(id)}/edit`;
+                    const back = encodeURIComponent(form.elements.return_query?.value || '');
+                    const url = mode === 'query' ? `/admin/vod?wd=${encodeURIComponent(title.slice(0, 40))}` : `/admin/vod/${encodeURIComponent(id)}/edit?return_query=${back}`;
                     window.open(url, '_blank', 'noopener');
                 });
                 setStatus(`已打开 ${boxes.length} 个窗口`);
@@ -649,6 +707,7 @@
                 try {
                     const payload = await postForm(`/admin/vod/${encodeURIComponent(id)}/quick`, body);
                     setStatus(payload.message || '操作完成');
+                    try { sessionStorage.setItem('ff:quick-feedback', '提交成功'); } catch {}
                     window.location.reload();
                 } catch (error) {
                     setStatus(error instanceof Error ? error.message : '操作失败', true);

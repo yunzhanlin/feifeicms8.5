@@ -19,6 +19,13 @@ final class CsrfToken
         return $token;
     }
 
+    public function requirePost(\think\Request $request): void
+    {
+        if (!$this->verify($request->post('_token'))) {
+            throw new \think\exception\HttpException(419, '请求已过期');
+        }
+    }
+
     public function verify(mixed $token): bool
     {
         $stored = (string) Session::get(self::KEY, '');

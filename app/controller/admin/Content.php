@@ -65,7 +65,7 @@ final class Content extends BaseController
 
     public function completeProfilesNext(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $cursor = max(0, (int) $this->request->post('cursor', 0));
         $upperId = max(0, (int) $this->request->post('upper_id', 0));
         if ($upperId === 0) {
@@ -106,7 +106,7 @@ final class Content extends BaseController
 
     public function store(string $type): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $data = $this->payload($type);
         if (trim((string) $data[$def['title']]) === '') {
@@ -130,7 +130,7 @@ final class Content extends BaseController
 
     public function update(string $type, int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $before = $this->requireItem($def['table'], $id);
         $data = $this->payload($type);
@@ -154,7 +154,7 @@ final class Content extends BaseController
 
     public function delete(string $type, int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $before = $this->requireItem($def['table'], $id);
         $data = ['status' => 'archived', 'deleted_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')];
@@ -166,7 +166,7 @@ final class Content extends BaseController
 
     public function batch(string $type): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $ids = array_values(array_unique(array_filter(array_map('intval', (array) $this->request->post('ids', [])), static fn (int $id): bool => $id > 0)));
         $action = (string) $this->request->post('action', '');
@@ -276,13 +276,6 @@ final class Content extends BaseController
             throw new HttpException(404, '内容不存在');
         }
         return $row;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 
     private function syncRelations(string $type, int $id): void

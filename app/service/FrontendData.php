@@ -243,6 +243,22 @@ final class FrontendData
         }, $sources);
     }
 
+    /** @param list<array<string, mixed>> $sources @param list<string> $players
+     *  @return list<array<string, mixed>>
+     */
+    public function orderedSources(array $sources, array $players): array
+    {
+        // Keep the playback URL index when moving a line to its display position.
+        foreach ($sources as $index => $source) {
+            $sources[$index]['play_index'] = $index;
+        }
+        $positions = array_flip($players);
+        usort($sources, static fn (array $left, array $right): int =>
+            ($positions[$left['code']] ?? PHP_INT_MAX) <=> ($positions[$right['code']] ?? PHP_INT_MAX)
+        );
+        return $sources;
+    }
+
     /** @param array<string, mixed> $article */
     public function news(array $article): array
     {

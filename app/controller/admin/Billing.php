@@ -31,7 +31,7 @@ final class Billing extends BaseController
 
     public function updateOrder(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $status = (string) $this->request->post('status', 'pending');
         if (!in_array($status, ['pending', 'paid', 'confirmed', 'cancelled', 'refunded'], true)) {
             return response('订单状态无效', 422);
@@ -75,7 +75,7 @@ final class Billing extends BaseController
 
     public function createCard(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $count = max(1, min(100, (int) $this->request->post('count', 1)));
         $faceValue = max(1, (int) $this->request->post('face_value', 100));
         $expiresAt = \app\service\UtcClock::fromLocalInput(trim((string) $this->request->post('expires_at', '')));
@@ -95,7 +95,7 @@ final class Billing extends BaseController
 
     public function disableCard(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $card = Db::table('ffx_cards')->where('id', $id)->find();
         if ($card === null) {
             throw new HttpException(404, '卡密不存在');
@@ -103,12 +103,5 @@ final class Billing extends BaseController
         Db::table('ffx_cards')->where('id', $id)->update(['status' => 'disabled']);
         $this->audit->record('card.disable', 'card', $id, ['status' => $card['status']], ['status' => 'disabled']);
         return redirect('/admin/billing');
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

@@ -51,7 +51,7 @@ final class Operations extends BaseController
 
     public function store(string $type): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $data = $this->payload($type);
         if (trim((string) ($data[$def['title']] ?? '')) === '') {
@@ -69,7 +69,7 @@ final class Operations extends BaseController
 
     public function update(string $type, int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $before = $this->requireItem($def['table'], $id);
         $data = $this->payload($type);
@@ -90,7 +90,7 @@ final class Operations extends BaseController
 
     public function delete(string $type, int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $before = $this->requireItem($def['table'], $id);
         Db::table($def['table'])->where('id', $id)->delete();
@@ -101,7 +101,7 @@ final class Operations extends BaseController
 
     public function batch(string $type): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $def = $this->definition($type);
         $ids = array_values(array_unique(array_filter(array_map('intval', (array) $this->request->post('ids', [])), static fn (int $id): bool => $id > 0)));
         $action = (string) $this->request->post('action', 'save_sort');
@@ -229,13 +229,6 @@ final class Operations extends BaseController
             throw new HttpException(404, '记录不存在');
         }
         return $row;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 
     private function navigationDescendant(int $id, int $parentId): bool

@@ -37,7 +37,7 @@ final class Crontab extends BaseController
 
     public function store(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $name = mb_substr(trim((string) $this->request->post('name', '')), 0, 255);
         $sourceId = (int) $this->request->post('source_id', 0);
         if ($sourceId < 1) throw new HttpException(422, '请选择有效的资源库');
@@ -73,7 +73,7 @@ final class Crontab extends BaseController
 
     public function toggle(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $task = $this->task($id); $status = $task['status'] === 'enabled' ? 'disabled' : 'enabled';
         $updates = ['status' => $status, 'updated_at' => gmdate('Y-m-d H:i:s')];
         if ($status === 'enabled') {
@@ -86,11 +86,9 @@ final class Crontab extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf(); $task = $this->task($id); Db::table('ffx_cron_tasks')->where('id', $id)->delete();
+        $this->csrf->requirePost($this->request); $task = $this->task($id); Db::table('ffx_cron_tasks')->where('id', $id)->delete();
         $this->audit->record('crontab.delete', 'crontab', $id, $task, null); return redirect('/admin/crontab');
     }
 
     private function task(int $id): array { $row = Db::table('ffx_cron_tasks')->where('id', $id)->find(); if ($row === null) throw new HttpException(404, '计划任务不存在'); return $row; }
-    private function localTime(mixed $value): string { if (!is_string($value) || $value === '') return '-'; return (new DateTimeImmutable($value, new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format('Y-m-d H:i:s'); }
-    private function guardCsrf(): void { if (!$this->csrf->verify($this->request->post('_token'))) throw new HttpException(419, '请求已过期'); }
-}
+    private function localTime(mixed $value): string { if (!is_string($value) || $value === '') return '-'; return (new DateTimeImmutable($value, new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format('Y-m-d H:i:s'); }}

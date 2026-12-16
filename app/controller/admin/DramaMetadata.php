@@ -62,7 +62,7 @@ final class DramaMetadata extends BaseController
 
     public function batchNext(): Response
     {
-        $this->guard();
+        $this->csrf->requirePost($this->request);
         $input = $this->request->post();
         $filters = $this->scope->filters($input);
         $mode = ($input['mode'] ?? '') === 'selected' ? 'selected' : 'all';
@@ -118,7 +118,7 @@ final class DramaMetadata extends BaseController
 
     public function lookup(): Response
     {
-        $this->guard();
+        $this->csrf->requirePost($this->request);
         $media = $this->media((int) $this->request->post('media_id', 0));
         $provider = (string) $this->request->post('provider', 'tvzn') === 'tmdb' ? 'tmdb' : 'tvzn';
         $type = (string) $this->request->post('type', 'tv') === 'movie' && $provider === 'tmdb' ? 'movie' : 'tv';
@@ -178,7 +178,7 @@ final class DramaMetadata extends BaseController
 
     public function apply(): Response
     {
-        $this->guard();
+        $this->csrf->requirePost($this->request);
         $media = $this->media((int) $this->request->post('media_id', 0));
         $token = (string) $this->request->post('preview_token', '');
         $key = self::PREVIEW . $token;
@@ -221,7 +221,7 @@ final class DramaMetadata extends BaseController
     private function contentOptions(array $input): array
     {
         return [(string) ($input['plots'] ?? '') === '1', (string) ($input['cast'] ?? '') === '1',
-            ($input['plot_status'] ?? '') === 'published' ? 'published' : 'draft'];
+            ($input['plot_status'] ?? 'published') === 'published' ? 'published' : 'draft'];
     }
 
     private function summary(array $counts): string
@@ -239,7 +239,7 @@ final class DramaMetadata extends BaseController
     {
         return view(dirname(__DIR__, 2) . '/admin_views/drama_metadata.tpl', $values + [
             'media' => $media, 'local' => null, 'total' => 0, 'keyword' => (string) ($media['title'] ?? ''), 'csrf' => $this->csrf->get(),
-            'provider' => 'tvzn', 'type' => 'tv', 'season' => '', 'offset' => 0, 'plots' => true, 'cast' => true, 'status' => 'draft',
+            'provider' => 'tvzn', 'type' => 'tv', 'season' => '', 'offset' => 0, 'plots' => true, 'cast' => true, 'status' => 'published',
             'id' => '', 'preview' => [], 'previewToken' => '', 'results' => [], 'searched' => false, 'message' => '', 'error' => '',
         ], $status);
     }
@@ -249,10 +249,5 @@ final class DramaMetadata extends BaseController
         $media = Db::table('ffx_media')->where('id', $id)->whereNull('deleted_at')->field(DramaMetadataScope::MEDIA_FIELDS)->find();
         if ($media === null) throw new HttpException(404, '找不到本地影片');
         return $media;
-    }
-
-    private function guard(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) throw new HttpException(419, '请求已过期');
     }
 }

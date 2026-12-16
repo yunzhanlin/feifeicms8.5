@@ -154,7 +154,13 @@ final class WebInstaller
         ];
 
         if ($values['site_name'] === '') throw new RuntimeException('请填写站点名称。');
-        if ($values['app_url'] !== '' && filter_var($values['app_url'], FILTER_VALIDATE_URL) === false) throw new RuntimeException('站点地址格式不正确。');
+        if ($values['app_url'] !== '') {
+            $url = parse_url($values['app_url']);
+            if (!filter_var($values['app_url'], FILTER_VALIDATE_URL) || !in_array($url['scheme'] ?? '', ['http', 'https'], true)
+                || isset($url['user']) || isset($url['query']) || isset($url['fragment']) || !empty($url['path'])) {
+                throw new RuntimeException('请填写完整站点地址，例如 https://example.com 或 http://example.com:88。');
+            }
+        }
         if ($values['db_host'] === '' || !preg_match('/^\d{1,5}$/', $values['db_port']) || (int) $values['db_port'] > 65535) throw new RuntimeException('数据库主机或端口不正确。');
         if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $values['db_name'])) throw new RuntimeException('数据库名只能包含字母、数字和下划线。');
         if ($values['db_user'] === '') throw new RuntimeException('请填写数据库用户名。');

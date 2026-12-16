@@ -45,7 +45,7 @@ final class Comments extends BaseController
 
     public function moderate(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireComment($id);
         $status = (string) $this->request->post('status', 'pending');
         if (!in_array($status, ['pending', 'approved', 'rejected'], true)) {
@@ -60,7 +60,7 @@ final class Comments extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireComment($id);
         $data = ['status' => 'rejected', 'deleted_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')];
         Db::table('ffx_comments')->where('id', $id)->update($data);
@@ -70,7 +70,7 @@ final class Comments extends BaseController
 
     public function reply(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $parent = $this->requireComment($id);
         $content = mb_substr(trim((string) $this->request->post('content', '')), 0, 1000);
         if ($content === '') return response('回复内容不能为空', 422);
@@ -88,7 +88,7 @@ final class Comments extends BaseController
 
     public function batch(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $ids = array_values(array_unique(array_filter(array_map('intval', (array) $this->request->post('ids', [])), static fn (int $id): bool => $id > 0)));
         $action = (string) $this->request->post('action', '');
         if ($ids === [] || !in_array($action, ['approve', 'reject', 'delete', 'pin', 'unpin'], true)) return response('请选择评论和有效操作', 422);
@@ -123,12 +123,5 @@ final class Comments extends BaseController
             throw new HttpException(404, '评论不存在');
         }
         return $row;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

@@ -3,6 +3,7 @@
 {empty name="players"}<div class="notice">尚未配置可用播放器。<a href="/admin/operations/players">请先添加并启用播放器</a>，再填写播放地址；也可以留空播放地址，先保存视频资料。</div>{/empty}
 <form class="legacy-vod-editor" method="post" action="{if $isNew}/admin/vod{else /}/admin/vod/{$media.id}{/if}" data-legacy-vod-form>
     <input type="hidden" name="_token" value="{$csrf|htmlspecialchars|raw}">
+    {notempty name="returnQuery"}<input type="hidden" name="return_query" value="{$returnQuery|htmlspecialchars|raw}">{/notempty}
     <input type="hidden" name="playback_editor_present" value="{$playbackEditorPresent}">
     <div class="title legacy-vod-title">
         <div class="tabs" data-editor-tabs>

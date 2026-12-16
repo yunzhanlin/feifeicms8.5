@@ -66,7 +66,7 @@ final class Scenarios extends BaseController
 
     public function saveMedia(int $mediaId): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $media = $this->requireMedia($mediaId);
         $current = Db::table('ffx_scenarios')->where('media_id', $mediaId)->whereNull('deleted_at')->order('id')->select()->toArray();
         $currentById = array_column($current, null, 'id');
@@ -112,7 +112,7 @@ final class Scenarios extends BaseController
                 'content' => $content,
                 'source_ref' => mb_substr(trim((string) ($row['source_ref'] ?? '')), 0, 500),
                 'sort_order' => (int) ($row['sort_order'] ?? 0),
-                'status' => ($row['status'] ?? '') === 'published' ? 'published' : 'draft',
+                'status' => ($row['status'] ?? $currentById[$id]['status'] ?? 'published') === 'published' ? 'published' : 'draft',
             ];
         }
         if (count($seenIds) !== count($currentById)) {
@@ -193,7 +193,7 @@ final class Scenarios extends BaseController
 
     public function store(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $data = $this->payload();
         if (($error = $this->validatePayload($data)) !== null) {
             return response($error, 422);
@@ -210,9 +210,9 @@ final class Scenarios extends BaseController
 
     public function update(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireScenario($id);
-        $data = $this->payload();
+        $data = $this->payload($before['status']);
         if (($error = $this->validatePayload($data)) !== null) {
             return response($error, 422);
         }
@@ -227,7 +227,7 @@ final class Scenarios extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireScenario($id);
         Db::table('ffx_scenarios')->where('id', $id)->delete();
         $this->audit->record('scenario.delete', 'scenario', $id, $before);
@@ -238,14 +238,14 @@ final class Scenarios extends BaseController
     {
         $mediaId = $scenario === null ? max(0, (int) $this->request->param('media_id', 0)) : (int) $scenario['media_id'];
         return view('/admin/scenarios/edit', [
-            'scenario' => $scenario ?? ['id' => 0, 'media_id' => $mediaId, 'episode_no' => 1, 'title' => '', 'content' => '', 'source_ref' => '', 'sort_order' => 0, 'status' => 'draft'],
+            'scenario' => $scenario ?? ['id' => 0, 'media_id' => $mediaId, 'episode_no' => 1, 'title' => '', 'content' => '', 'source_ref' => '', 'sort_order' => 0, 'status' => 'published'],
             'media' => Db::table('ffx_media')->whereNull('deleted_at')->order('title')->field('id,title')->select()->toArray(),
             'csrf' => $this->csrf->get(), 'isNew' => $scenario === null,
         ]);
     }
 
     /** @return array<string, mixed> */
-    private function payload(): array
+    private function payload(string $defaultStatus = 'published'): array
     {
         $episode = max(1, (int) $this->request->post('episode_no', 1));
         $title = mb_substr(trim((string) $this->request->post('title', '')), 0, 255);
@@ -256,7 +256,7 @@ final class Scenarios extends BaseController
             'content' => trim((string) $this->request->post('content', '')),
             'source_ref' => mb_substr(trim((string) $this->request->post('source_ref', '')), 0, 500),
             'sort_order' => (int) $this->request->post('sort_order', 0),
-            'status' => $this->request->post('status', '') === 'published' ? 'published' : 'draft',
+            'status' => $this->request->post('status', $defaultStatus) === 'published' ? 'published' : 'draft',
         ];
     }
 
@@ -338,12 +338,5 @@ final class Scenarios extends BaseController
             throw new HttpException(404, '分集剧情不存在');
         }
         return $row;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

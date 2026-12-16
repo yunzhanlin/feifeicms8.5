@@ -62,7 +62,7 @@ final class Tools extends BaseController
 
     public function rebuildSearch(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $driver = $this->settings->string('admin.cache.search_driver', (string) config('feifei.search.driver', 'mysql'));
         if ($driver !== 'meilisearch') {
             return redirect('/admin/tools/cache?message=' . rawurlencode('当前使用 MySQL 搜索，无需同步外部索引'));
@@ -99,7 +99,7 @@ final class Tools extends BaseController
 
     public function checkVersion(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $versions = $this->versionDetails();
         $ok = $versions['composer'] && $versions['schema'] >= 10 && version_compare($versions['php'], '8.2.0', '>=');
         $this->audit->record('tools.version_check', 'system', 'version', null, $versions);
@@ -108,7 +108,7 @@ final class Tools extends BaseController
 
     public function clearToolCache(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $scope = (string) $this->request->post('scope', 'all');
         // Accept forms opened before the template cache scope was corrected.
         if ($scope === 'templates') $scope = 'view';
@@ -222,7 +222,7 @@ final class Tools extends BaseController
 
     public function saveTemplate(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $file = (string) $this->request->post('file', '');
         $path = $this->templatePath($file);
         $before = file_get_contents($path);
@@ -243,7 +243,7 @@ final class Tools extends BaseController
 
     public function createTemplate(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $directory = $this->normalizeTemplateRelative((string) $this->request->post('path', ''), true);
         $name = trim((string) $this->request->post('file', ''));
         $file = ltrim($directory . '/' . $name, '/');
@@ -270,7 +270,7 @@ final class Tools extends BaseController
 
     public function deleteTemplate(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $file = (string) $this->request->post('file', '');
         $path = $this->templatePath($file);
         if (!unlink($path)) throw new HttpException(500, '模板删除失败');
@@ -294,7 +294,7 @@ final class Tools extends BaseController
 
     public function upload(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $file = $this->request->file('file');
         if ($file === null || !$file->isValid()) throw new HttpException(422, '请选择有效文件');
         $size = $file->getSize();
@@ -315,7 +315,7 @@ final class Tools extends BaseController
 
     public function fetchUpload(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $url = trim((string) $this->request->post('url', ''));
         try {
             $resolved = $this->safeUrl->resolve($url);
@@ -360,7 +360,7 @@ final class Tools extends BaseController
 
     public function thumbnailUpload(string $name): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         if (!extension_loaded('gd')) throw new HttpException(422, '服务器未安装 GD 扩展');
         $path = $this->existingUploadPath($name);
         $info = @getimagesize($path);
@@ -403,7 +403,7 @@ final class Tools extends BaseController
 
     public function deleteUpload(string $name): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         if ($name !== basename($name)) throw new HttpException(422, '附件名无效');
         $root = realpath($this->uploadRoot());
         $path = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . $name);
@@ -455,7 +455,7 @@ final class Tools extends BaseController
 
     public function deletePlaybackSource(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $key = mb_substr(trim((string) $this->request->post('source_key', '')), 0, 80);
         if ($key === '') throw new HttpException(422, '请选择需要删除的播放来源');
         $rows = Db::table('ffx_play_sources')->where('source_key', $key)->select()->toArray();
@@ -467,7 +467,7 @@ final class Tools extends BaseController
 
     public function generateSlugs(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $type = (string) $this->request->post('type', 'media');
         $maps = [
             'media' => ['ffx_media', 'title', 'vod'], 'article' => ['ffx_articles', 'title', 'news'],
@@ -496,7 +496,7 @@ final class Tools extends BaseController
 
     public function generateMediaSlugsNext(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $scope = (string) $this->request->post('scope', 'generated');
         if (!in_array($scope, ['generated', 'all'], true)) throw new HttpException(422, '处理范围无效');
         $cursor = max(0, (int) $this->request->post('cursor', 0));
@@ -521,7 +521,7 @@ final class Tools extends BaseController
 
     public function generateTags(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $scope = (string) $this->request->post('scope', 'media');
         if (!in_array($scope, ['media', 'article'], true)) throw new HttpException(422, '标签类型无效');
         $table = $scope === 'media' ? 'ffx_media' : 'ffx_articles';
@@ -572,7 +572,7 @@ final class Tools extends BaseController
 
     public function deleteHistory(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = Db::table('ffx_watch_history')->where('id', $id)->find();
         if ($before === null) throw new HttpException(404, '播放记录不存在');
         Db::table('ffx_watch_history')->where('id', $id)->delete();
@@ -582,7 +582,7 @@ final class Tools extends BaseController
 
     public function deleteFavorite(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $userId = max(0, (int) $this->request->post('user_id', 0));
         $mediaId = max(0, (int) $this->request->post('media_id', 0));
         $before = Db::table('ffx_favorites')->where('user_id', $userId)->where('media_id', $mediaId)->find();
@@ -594,7 +594,7 @@ final class Tools extends BaseController
 
     public function clearRecords(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         if ((string) $this->request->post('confirm') !== 'CLEAR') throw new HttpException(422, '缺少清空确认');
         $type = (string) $this->request->post('type', '');
         $map = ['history' => ['ffx_watch_history', '播放记录'], 'favorites' => ['ffx_favorites', '用户收藏']];
@@ -613,7 +613,7 @@ final class Tools extends BaseController
 
     public function runReplace(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         // Older bookmarked forms must go through the new preview/confirmation flow.
         return redirect('/admin/database/replace?message=' . rawurlencode('数据替换已移至数据库管理，请重新选择表和字段并预览。'), 303);
     }
@@ -784,10 +784,5 @@ final class Tools extends BaseController
             elseif ($item->isDir()) @rmdir($item->getPathname());
         }
         return $count;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) throw new HttpException(419, '请求已过期');
     }
 }

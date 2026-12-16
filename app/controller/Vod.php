@@ -38,7 +38,15 @@ final class Vod extends BaseController
         $media = $this->findPublished($id);
         $mediaData = $media->toArray();
         $legacyVod = $this->frontend->vod($mediaData);
-        $sources = $this->frontend->sources($this->sources($media));
+        $players = PlaybackPlayerRegistry::enabledKeys();
+        $sources = $this->frontend->sources($this->sources($media, $players));
+        $orderedSources = $this->frontend->orderedSources($sources, $players);
+        $defaultPlayUrl = '';
+        foreach ($orderedSources as $source) {
+            if ($source['episodes'] === []) continue;
+            $defaultPlayUrl = ff_play_url($id, $source['play_index'], 0);
+            break;
+        }
         $related = Db::table('ffx_media')->where('status', 'published')->whereNull('deleted_at')->where('category_id', (int) $media->category_id)
             ->where('id', '<>', $id)->order('view_count', 'desc')->order('id', 'desc')->limit($this->settings->int('admin.content.related_limit', 12, 0, 50))->select()->toArray();
         $comments = Db::table('ffx_comments')->where('target_type', 'media')->where('target_id', $id)->where('status', 'approved')->whereNull('deleted_at')->whereNull('parent_id')->order('created_at', 'desc')->limit(20)->select()->toArray();
@@ -60,7 +68,7 @@ final class Vod extends BaseController
         return view(ff_theme_view('vod/detail'), $this->frontend->shared($media->title . ' - ' . $this->settings->string('admin.base.site_name', (string) config('feifei.site_name'))) + [
             'media' => $mediaData,
             'vod' => $legacyVod,
-            'sources' => $sources,
+            'sources' => $sources, 'orderedSources' => $orderedSources, 'defaultPlayUrl' => $defaultPlayUrl,
             'tags' => Db::table('ffx_media_tags')->alias('mt')->join(['ffx_tags' => 't'], 't.id = mt.tag_id')->where('mt.media_id', $id)->order('t.name')->field('t.*')->select()->toArray(),
             'credits' => $this->credits($id),
             'rating' => ['score' => number_format((float) ($media->rating ?? 0), 1), 'count' => (int) ($media->rating_count ?? 0), 'user_score' => $userScore],
@@ -88,7 +96,8 @@ final class Vod extends BaseController
         $media = $this->findPublished($id);
         $access = $this->mediaAccess->status($media->toArray(), \app\service\UserSession::id());
         if (!$access['allowed']) throw new HttpException(403, $access['message']);
-        $sourceRows = $this->frontend->sources($this->sources($media));
+        $players = PlaybackPlayerRegistry::enabledKeys();
+        $sourceRows = $this->frontend->sources($this->sources($media, $players));
         $source = $sourceRows[$sourceIndex] ?? null;
         $episode = is_array($source) ? ($source['episodes'][$episodeIndex] ?? null) : null;
         if (!is_array($source) || !is_array($episode)) {
@@ -110,7 +119,8 @@ final class Vod extends BaseController
         return view(ff_theme_view('vod/play'), $this->frontend->shared($media->title . ' ' . $episode['title']) + [
             'media' => $media->toArray(), 'vod' => $legacyVod,
             'source' => $source, 'episode' => $episode,
-            'sources' => $sourceRows, 'currentSource' => $source,
+            'sources' => $sourceRows, 'orderedSources' => $this->frontend->orderedSources($sourceRows, $players),
+            'currentSource' => $source,
             'current' => ['title' => $episode['title'], 'url' => $currentUrl],
             'mediaUrl' => $currentUrl, 'sid' => $sourceIndex, 'pid' => $episodeIndex,
             'playerForceParser' => $plan['force'] ? 1 : 0,
@@ -198,12 +208,12 @@ final class Vod extends BaseController
         return $media;
     }
 
-    /** @return array<int, array<string, mixed>> */
-    private function sources(Media $media): array
+    /** @param list<string> $players @return list<array<string, mixed>> */
+    private function sources(Media $media, array $players): array
     {
         $result = [];
         $sources = Db::table('ffx_play_sources')->where('media_id', (int) $media->id)->where('status', 'enabled')->order('sort_order')->order('id')->select()->toArray();
-        $sources = PlaybackPlayerRegistry::filterSources($sources);
+        $sources = PlaybackPlayerRegistry::filterSources($sources, $players);
         foreach ($sources as $source) {
             $row = $source;
             $row['episodes'] = Db::table('ffx_episodes')->where('media_id', (int) $media->id)->where('source_id', (int) $source['id'])

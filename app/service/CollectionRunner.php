@@ -581,6 +581,8 @@ final class CollectionRunner
                 Db::table('ffx_scenarios')->insert($data + ['media_id' => $mediaId, 'episode_no' => $episode, 'sort_order' => $episode, 'created_at' => $now]);
                 $synced++;
             } elseif (str_starts_with((string) ($existing['source_ref'] ?? ''), 'collection:')) {
+                // Preserve an editor's decision to keep this episode hidden.
+                unset($data['status']);
                 Db::table('ffx_scenarios')->where('id', (int) $existing['id'])->update($data);
                 $synced++;
             }

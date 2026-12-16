@@ -60,7 +60,7 @@ final class Database extends BaseController
 
     public function previewReplace(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $input = [];
         foreach (['table', 'field', 'search', 'replacement', 'condition'] as $key) {
             $value = $this->request->post($key, '');
@@ -84,7 +84,7 @@ final class Database extends BaseController
 
     public function runReplace(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $preview = Session::get('database.replace_preview');
         $receipt = $this->request->post('receipt');
         if (!is_array($preview) || !is_string($receipt) || !hash_equals((string) $preview['receipt'], $receipt)
@@ -137,7 +137,7 @@ final class Database extends BaseController
 
     public function backup(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $tables = $this->selectedTables();
         if ($tables === []) return response('请选择至少一张表', 422);
         $engines = Db::query("SELECT table_name AS name, ENGINE AS engine FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'ffx\\_%'");
@@ -165,7 +165,7 @@ final class Database extends BaseController
 
     public function optimize(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $tables = $this->selectedTables();
         if ($tables === []) return response('请选择至少一张表', 422);
         foreach ($tables as $table) {
@@ -177,7 +177,7 @@ final class Database extends BaseController
 
     public function check(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $tables = $this->selectedTables();
         if ($tables === []) return response('请选择至少一张表', 422);
         $failed = [];
@@ -195,7 +195,7 @@ final class Database extends BaseController
 
     public function repair(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $tables = $this->selectedTables();
         if ($tables === []) return response('请选择至少一张表', 422);
         $engines = [];
@@ -214,7 +214,7 @@ final class Database extends BaseController
 
     public function restore(string $name): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         if ((string) $this->request->post('confirm') !== 'RESTORE') throw new HttpException(422, '缺少恢复确认');
         $path = $this->backupPath($name);
         $size = filesize($path);
@@ -256,7 +256,7 @@ final class Database extends BaseController
 
     public function delete(string $name): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $path = $this->backupPath($name);
         if (!unlink($path)) throw new HttpException(500, '无法删除备份文件');
         $this->audit->record('database.backup.delete', 'database', $name);
@@ -306,10 +306,5 @@ final class Database extends BaseController
     private function writeBackupTriggers($handle, \PDO $pdo, array $tables): void
     {
         (new MySqlBackup())->writeTriggers($handle, $pdo, $tables);
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) throw new HttpException(419, '请求已过期');
     }
 }

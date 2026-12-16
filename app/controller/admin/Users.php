@@ -52,7 +52,7 @@ final class Users extends BaseController
 
     public function store(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $data = $this->payload();
         $password = (string) $this->request->post('password', '');
         if ($data['username'] === '' || mb_strlen($password) < 8 || strlen($password) > PasswordHasher::MAX_BYTES) {
@@ -71,7 +71,7 @@ final class Users extends BaseController
 
     public function update(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireUser($id);
         unset($before['password_hash']);
         $data = $this->payload();
@@ -95,7 +95,7 @@ final class Users extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireUser($id);
         unset($before['password_hash']);
         $data = ['status' => 'disabled', 'deleted_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')];
@@ -106,7 +106,7 @@ final class Users extends BaseController
 
     public function batch(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $ids = array_values(array_unique(array_filter(array_map('intval', (array) $this->request->post('ids', [])), static fn (int $id): bool => $id > 0)));
         $action = (string) $this->request->post('action', '');
         if ($ids === [] || !in_array($action, ['enable', 'disable', 'ban', 'add_points', 'archive'], true)) return response('请选择用户和批量操作', 422);
@@ -182,12 +182,5 @@ final class Users extends BaseController
         });
         if ($exceptId > 0) $query->where('id', '<>', $exceptId);
         return $query->count() > 0;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

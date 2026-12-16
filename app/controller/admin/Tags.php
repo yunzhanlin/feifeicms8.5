@@ -49,7 +49,7 @@ final class Tags extends BaseController
 
     public function store(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $name = mb_substr(trim((string) $this->request->post('name', '')), 0, 100);
         $scope = (string) $this->request->post('scope', 'media');
         if ($name === '' || !in_array($scope, ['media', 'article'], true)) {
@@ -66,7 +66,7 @@ final class Tags extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $tag = Db::table('ffx_tags')->where('id', $id)->find();
         if ($tag === null) {
             throw new HttpException(404, '标签不存在');
@@ -82,7 +82,7 @@ final class Tags extends BaseController
 
     public function update(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $tag = $this->requireTag($id);
         $name = mb_substr(trim((string) $this->request->post('name', '')), 0, 100);
         if ($name === '') return response('标签名称不能为空', 422);
@@ -96,7 +96,7 @@ final class Tags extends BaseController
 
     public function merge(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $sourceId = (int) $this->request->post('source_id', 0);
         $targetId = (int) $this->request->post('target_id', 0);
         if ($sourceId < 1 || $targetId < 1 || $sourceId === $targetId) return response('来源标签和目标标签无效', 422);
@@ -122,12 +122,5 @@ final class Tags extends BaseController
         $tag = Db::table('ffx_tags')->where('id', $id)->find();
         if ($tag === null) throw new HttpException(404, '标签不存在');
         return $tag;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

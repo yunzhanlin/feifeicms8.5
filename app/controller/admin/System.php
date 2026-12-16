@@ -53,7 +53,7 @@ final class System extends BaseController
 
     public function clearCache(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $this->app->make(\app\service\ResilientCache::class)->clear();
         $this->settings->forget();
         $this->audit->record('system.cache_clear', 'system', 'cache');
@@ -62,7 +62,7 @@ final class System extends BaseController
 
     public function rebuildSearch(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $count = $this->indexer->sync();
         $indexName = $this->searchClient->index();
         Db::table('ffx_search_state')->where('index_name', $indexName)->delete();
@@ -76,7 +76,7 @@ final class System extends BaseController
 
     public function retryJob(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $job = Db::table('ffx_jobs')->where('id', $id)->find();
         if ($job === null) {
             throw new HttpException(404, '任务不存在');
@@ -84,12 +84,5 @@ final class System extends BaseController
         Db::table('ffx_jobs')->where('id', $id)->update(['state' => 'queued', 'reserved_at' => null, 'finished_at' => null, 'error_message' => null, 'available_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
         $this->audit->record('job.retry', 'job', $id, $job, ['state' => 'queued']);
         return redirect('/admin/system');
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="{:ff_asset_url('admin', 'css/admin.css')}">
     <script src="{:ff_asset_url('admin', 'js/admin.js')}" defer></script>
 </head>
-<body class="admin-page">
+<body class="admin-page" data-admin-feedback="{$adminFeedback|default=''|htmlspecialchars|raw}">
 <header class="admin-topbar">
     <div class="admin-header-row">
         <a class="admin-logo" href="/admin"><img src="/theme-assets/admin/images/top_logo.gif" width="139" height="41" alt="FeiFeiCMS"></a>

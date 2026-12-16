@@ -82,10 +82,12 @@
             } else if (!active) {
                 field('status').textContent = '已暂停 · 下次从第 ' + page.value + ' 页继续';
             }
+            if (!active && state !== 'running') window.ffAdminNotice(field('status').textContent, state !== 'completed');
             if (active) timer = setTimeout(next, state === 'running' ? 1200 : Math.max(250, Number(form.dataset.delay)));
         } catch {
             active = false;
             field('status').textContent = '请求中断，请刷新进度页后继续';
+            window.ffAdminNotice(field('status').textContent, true);
         } finally {
             inFlight = false;
             buttons();

@@ -10,7 +10,6 @@ use app\service\AuditLogger;
 use app\service\CsrfToken;
 use app\service\SearchIndexer;
 use app\service\SiteSettings;
-use think\exception\HttpException;
 use think\Response;
 use Throwable;
 
@@ -63,7 +62,7 @@ final class LegacyUpgrade extends BaseController
 
     public function preflight(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         try {
             return json(['ok' => true, 'data' => $this->migrator->preflight($this->source())]);
         } catch (Throwable $exception) {
@@ -73,7 +72,7 @@ final class LegacyUpgrade extends BaseController
 
     public function batch(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $module = (string) $this->request->post('module', '');
         $cursor = max(0, (int) $this->request->post('cursor', 0));
         $limit = max(10, min(500, (int) $this->request->post('batch_size', 100)));
@@ -88,7 +87,7 @@ final class LegacyUpgrade extends BaseController
 
     public function finish(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $search = 'MySQL 搜索无需同步';
         try {
             if ($this->settings->string('admin.cache.search_driver', (string) config('feifei.search.driver', 'mysql')) === 'meilisearch') {
@@ -121,10 +120,5 @@ final class LegacyUpgrade extends BaseController
             ];
         }
         return new Legacy43Source($config);
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) throw new HttpException(419, '请求已过期');
     }
 }

@@ -23,8 +23,9 @@ $roots = ['app', 'database/migrations', 'extend', 'route', 'vendor'];
 // Backend views and scripts that must ship with their controllers.
 $adminProgramFiles = [
     'view/admin/content/index.tpl', 'public/theme-assets/admin/js/admin.js',
-    'view/admin/vod/index.tpl', 'public/theme-assets/admin/css/admin.css',
+    'view/admin/vod/index.tpl', 'view/admin/vod/edit.tpl', 'public/theme-assets/admin/css/admin.css',
     'view/admin/vod_tools/douban.tpl',
+    'view/admin/layout/header.tpl', 'view/admin/login.tpl', 'view/admin/tools/legacy_upgrade.tpl',
     'view/admin/collections/index.tpl', 'view/admin/collections/jobs.tpl', 'view/admin/collections/progress.tpl',
     'view/admin/collections/resource.tpl', 'public/theme-assets/admin/js/collection-progress.js',
 ];

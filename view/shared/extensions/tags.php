@@ -76,6 +76,7 @@ if (!function_exists('ff_url')) {
             'latest' => '/latest',
             'hot' => '/hot',
             'map' => '/map',
+            'sitemap', 'sitemap.xml' => '/sitemap.xml',
             'rss' => '/rss',
             'payment' => '/payment',
             'vip' => '/vip',

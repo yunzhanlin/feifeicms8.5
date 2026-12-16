@@ -25,23 +25,23 @@ final class Login extends BaseController
 
     public function index(): Response
     {
-        if ((int) Session::get('admin_id', 0) > 0) {
+        if (\app\service\AdminSession::id() > 0) {
             return redirect('/admin');
         }
-        return view('/admin/login', ['csrf' => $this->csrf->get(), 'error' => '', 'siteName' => $this->siteName()]);
+        return $this->form('');
     }
 
     public function submit(): Response
     {
         if (!$this->csrf->verify($this->request->post('_token'))) {
-            return view('/admin/login', ['csrf' => $this->csrf->get(), 'error' => '请求已过期，请重新提交。', 'siteName' => $this->siteName()], 419);
+            return $this->form('请求已过期，请重新提交。', 419);
         }
 
         $ip = (string) $this->request->ip();
         $rateKey = 'rate:admin-login:' . hash('sha256', $ip);
         $attempts = $this->limiter->attempts($rateKey);
         if ($attempts >= 8) {
-            return view('/admin/login', ['csrf' => $this->csrf->get(), 'error' => '尝试次数过多，请 15 分钟后再试。', 'siteName' => $this->siteName()], 429);
+            return $this->form('尝试次数过多，请 15 分钟后再试。', 429);
         }
 
         $username = trim((string) $this->request->post('username', ''));
@@ -49,12 +49,14 @@ final class Login extends BaseController
         $admin = mb_strlen($username) <= 80 ? $this->authenticator->attempt($username, $password, $ip) : null;
         if ($admin === null) {
             $this->limiter->hit($rateKey, 900);
-            return view('/admin/login', ['csrf' => $this->csrf->get(), 'error' => '用户名或密码不正确。', 'siteName' => $this->siteName()], 422);
+            return $this->form('用户名或密码不正确。', 422);
         }
 
         \app\service\AdminSession::establish($admin->getData());
         Session::set('update_notice_pending', true);
+        Session::set('adminFeedback', '登录成功');
         $this->limiter->clear($rateKey);
+        if ($this->request->isAjax()) return json(['ok' => true]);
         return redirect('/admin');
     }
 
@@ -67,8 +69,15 @@ final class Login extends BaseController
         return redirect('/admin.php');
     }
 
-    private function siteName(): string
+    private function form(string $error, int $code = 200): Response
     {
-        return $this->settings->string('admin.base.site_name', (string) config('feifei.site_name'));
+        if ($this->request->isAjax() && $code >= 400) {
+            return json(['ok' => false, 'message' => $error, 'csrf' => $this->csrf->get()], $code);
+        }
+        return view('/admin/login', [
+            'csrf' => $this->csrf->get(), 'error' => $error,
+            'adminFeedback' => Session::pull('adminFeedback', ''),
+            'siteName' => $this->settings->string('admin.base.site_name', (string) config('feifei.site_name')),
+        ], $code)->header(['Cache-Control' => 'no-store']);
     }
 }

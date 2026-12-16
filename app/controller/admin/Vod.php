@@ -75,6 +75,10 @@ final class Vod extends BaseController
         $queryArgs = array_filter($filters, static fn (mixed $value): bool => $value !== '' && $value !== 0);
         $query = $this->vodQuery->build($filters);
         $items = $query->paginate(['list_rows' => $this->settings->int('admin.content.admin_page_size', 30, 10, 200), 'query' => $queryArgs]);
+        if ($items->currentPage() > max(1, $items->lastPage())) {
+            $queryArgs['page'] = max(1, $items->lastPage());
+            return redirect('/admin/vod?' . http_build_query($queryArgs));
+        }
         $categories = $this->categories();
         $this->decorateListItems($items, $categories);
         $sortLinks = [];
@@ -90,6 +94,7 @@ final class Vod extends BaseController
             'sortLinks' => $sortLinks,
             'pageTotal' => $items->total(),
             'pageCurrent' => $items->currentPage(),
+            'returnQuery' => http_build_query($queryArgs + ['page' => $items->currentPage()]),
             'pageLast' => $items->lastPage(),
             'notice' => mb_substr(trim((string) $this->request->get('notice', '')), 0, 200),
             'csrf' => $this->csrf->get(),
@@ -191,6 +196,7 @@ final class Vod extends BaseController
             'editorOptions' => $this->editorOptions((int) ($mediaData['category_id'] ?? 0)),
             'csrf' => $this->csrf->get(),
             'isNew' => false,
+            'returnQuery' => (string) $this->request->param('return_query', ''),
         ]);
     }
 
@@ -232,7 +238,7 @@ final class Vod extends BaseController
         }
         $this->audit->record('media.update', 'media', $id, $before, $media->toArray());
         $this->frontendCache->invalidateHome();
-        return redirect('/admin/vod?notice=' . rawurlencode('视频保存成功'));
+        return $this->returnToList('视频保存成功');
     }
 
     public function delete(int $id): Response
@@ -380,7 +386,17 @@ final class Vod extends BaseController
         }
         $messages = ['publish' => '批量审核完成', 'draft' => '已取消审核', 'move' => '批量移动完成', 'series' => '系列设置完成', 'lock' => '批量锁定完成', 'unlock' => '批量解锁完成'];
         $this->frontendCache->invalidateHome();
-        return redirect('/admin/vod?notice=' . rawurlencode($messages[$action] ?? '批量操作完成'));
+        return $this->returnToList($messages[$action] ?? '批量操作完成');
+    }
+
+    private function returnToList(string $message): Response
+    {
+        parse_str((string) $this->request->post('return_query', ''), $query);
+        $allowed = ['wd', 'category_id', 'status', 'year', 'order', 'sort', 'stars', 'isend', 'weekday', 'state',
+            'area', 'play', 'type', 'access', 'missing', 'meta', 'duplicate', 'locked', 'paid', 'page'];
+        $query = array_intersect_key(array_filter($query, 'is_string'), array_flip($allowed));
+        $query['notice'] = $message;
+        return redirect('/admin/vod?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986));
     }
 
     public function quick(int $id): Response

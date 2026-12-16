@@ -19,14 +19,7 @@ final class Install extends BaseController
     public function index(): Response
     {
         if ($this->installer->isInstalled()) return $this->installedResponse();
-        return view('/install/index', [
-            'checks' => $this->installer->environmentChecks(),
-            'ready' => $this->installer->environmentReady(),
-            'csrf' => $this->csrf->get(),
-            'error' => '',
-            'values' => $this->defaults(),
-            'version' => (string) config('feifei.version'),
-        ]);
+        return $this->form([], '', 200);
     }
 
     public function submit(): Response
@@ -64,10 +57,8 @@ final class Install extends BaseController
     /** @return array<string, string> */
     private function defaults(): array
     {
-        $scheme = $this->request->isSsl() ? 'https' : 'http';
-        $host = (string) $this->request->host(true);
         return [
-            'site_name' => '飞飞影视', 'app_url' => $host !== '' ? $scheme . '://' . $host : '',
+            'site_name' => '飞飞影视', 'app_url' => $this->request->host() !== '' ? $this->request->domain() : '',
             'db_host' => '127.0.0.1', 'db_port' => '3306', 'db_name' => 'feifeicms', 'db_user' => 'feifeicms',
             'cache_driver' => 'file', 'redis_host' => '', 'redis_port' => '6379', 'redis_db' => '0',
             'search_driver' => 'mysql', 'meilisearch_host' => '', 'admin_username' => 'admin', 'admin_email' => '',

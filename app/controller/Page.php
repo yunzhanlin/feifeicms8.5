@@ -84,6 +84,73 @@ final class Page extends BaseController
         ]);
     }
 
+    public function sitemap(): Response
+    {
+        $tables = ['type' => 'ffx_categories', 'vod' => 'ffx_media', 'news' => 'ffx_articles', 'special' => 'ffx_topics'];
+        $section = (string) $this->request->get('section', '');
+        $part = (string) $this->request->get('part', '0');
+        if (($section !== '' && !isset($tables[$section])) || !preg_match('/^(0|[1-9][0-9]{0,12})$/D', $part)) {
+            throw new \think\exception\HttpException(404, '网站地图不存在');
+        }
+        $base = $this->sitemapOrigin();
+        $index = $section === '';
+        $root = $index ? 'sitemapindex' : 'urlset';
+        $entry = $index ? 'sitemap' : 'url';
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
+            . '<' . $root . ' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+        $append = static function (string $path) use (&$xml, $base, $entry): void {
+            $location = htmlspecialchars($base . $path, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $xml .= "<{$entry}><loc>{$location}</loc></{$entry}>\n";
+        };
+
+        // Fixed ID ranges keep URLs in the same child sitemap as other items are added or removed.
+        $size = 5000;
+        $entries = 0;
+        foreach ($tables as $name => $table) {
+            if (!$index && $section !== $name) continue;
+            $query = Db::table($table)->where('status', 'published')->whereNull('deleted_at');
+            if ($name === 'type') $query->where('content_type', 'media');
+            if ($index) {
+                $ranges = $query->fieldRaw("DISTINCT FLOOR((id - 1) / {$size}) AS part")->order('part')->select()->toArray();
+                $parts = array_column($ranges, 'part');
+                if ($name === 'type' && !in_array(0, $parts)) array_unshift($parts, 0);
+                foreach ($parts as $range) {
+                    $append(ff_sitemap_url() . '?' . http_build_query(['section' => $name, 'part' => (int) $range]));
+                }
+                continue;
+            }
+            if ($name === 'type' && $part === '0') {
+                $append('/');
+                $entries++;
+            }
+            $start = (int) $part * $size;
+            $fields = $name === 'vod' ? 'id,slug,category_id' : 'id,slug';
+            $rows = $query->whereBetween('id', [$start + 1, $start + $size])->field($fields)->order('id')->select();
+            foreach ($rows as $row) {
+                \app\service\LegacyUrlGenerator::prime($table, $row);
+                $append(ff_url($name, (int) $row['id']));
+                $entries++;
+            }
+        }
+        if (!$index && !$entries) throw new \think\exception\HttpException(404, '网站地图不存在');
+        return response($xml . "</{$root}>\n", 200, ['Content-Type' => 'application/xml; charset=utf-8']);
+    }
+
+    private function sitemapOrigin(): string
+    {
+        $configured = trim($this->settings->string('admin.base.site_domain'));
+        $appUrl = trim((string) env('APP_URL', ''));
+        $scheme = parse_url($appUrl, PHP_URL_SCHEME) ?: $this->request->scheme();
+        $url = $configured !== '' ? $configured : ($appUrl ?: $this->request->domain());
+        if (!str_contains($url, '://')) $url = $scheme . '://' . $url;
+        $parts = parse_url($url);
+        if (!in_array($parts['scheme'] ?? '', ['http', 'https'], true) || empty($parts['host'])
+            || isset($parts['user']) || !filter_var($parts['host'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+            throw new \think\exception\HttpException(503, '请在后台检查网站主域名');
+        }
+        return $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+    }
+
     public function rss(): Response
     {
         $vod = Db::table('ffx_media')->where('status', 'published')->whereNull('deleted_at')->order('published_at', 'desc')->limit($this->settings->int('admin.content.rss_limit', 50, 1, 1000))->select()->toArray();

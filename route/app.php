@@ -23,6 +23,7 @@ Route::get('news', 'Page/news');
 Route::get('special', 'Page/special');
 Route::get('person', 'Page/person');
 Route::get('map', 'Page/map');
+Route::get('sitemap.xml', 'Page/sitemap')->completeMatch();
 Route::get('rss', 'Page/rss');
 Route::get('payment', 'Page/payment')->middleware(SessionInit::class);
 Route::get('vip', 'Page/vip')->middleware(SessionInit::class);

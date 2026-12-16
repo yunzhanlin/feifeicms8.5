@@ -57,7 +57,7 @@ final class Settings extends BaseController
 
     public function previewRewrite(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $definition = $this->runtimeDefinition('rewrite');
         $values = [];
         foreach ($definition['groups'] as $fields) foreach ($fields as $key => $field) {
@@ -94,7 +94,7 @@ final class Settings extends BaseController
 
     public function update(string $section): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $definition = $this->runtimeDefinition($section);
         $compiledRewrite = null;
         $forceRouterOff = false;
@@ -172,7 +172,7 @@ final class Settings extends BaseController
 
     public function testEmail(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $recipient = trim((string) $this->request->post('recipient', ''));
         try {
             $this->mailer->sendTest($this->siteSettings->section('email'), $recipient);
@@ -222,12 +222,5 @@ final class Settings extends BaseController
     {
         $sections = config('admin_settings');
         return is_array($sections) ? $sections : [];
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 }

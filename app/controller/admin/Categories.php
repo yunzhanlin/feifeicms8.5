@@ -48,7 +48,7 @@ final class Categories extends BaseController
 
     public function store(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $data = $this->payload();
         if ($data['name'] === '') {
             return response('分类名称不能为空', 422);
@@ -65,7 +65,7 @@ final class Categories extends BaseController
 
     public function update(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireCategory($id);
         $data = $this->payload();
         if ($data['name'] === '') {
@@ -84,7 +84,7 @@ final class Categories extends BaseController
 
     public function delete(int $id): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $before = $this->requireCategory($id);
         if (Db::table('ffx_categories')->where('parent_id', $id)->whereNull('deleted_at')->count() > 0) {
             return response('请先处理子分类', 422);
@@ -101,7 +101,7 @@ final class Categories extends BaseController
 
     public function batch(): Response
     {
-        $this->guardCsrf();
+        $this->csrf->requirePost($this->request);
         $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', (array) $this->request->post('ids', []))))), 0, 200);
         $action = (string) $this->request->post('action', 'update');
         if ($ids === [] || !in_array($action, ['update', 'delete'], true)) {
@@ -198,13 +198,6 @@ final class Categories extends BaseController
             $parentId = (int) Db::table('ffx_categories')->where('id', $parentId)->value('parent_id');
         }
         return false;
-    }
-
-    private function guardCsrf(): void
-    {
-        if (!$this->csrf->verify($this->request->post('_token'))) {
-            throw new HttpException(419, '请求已过期');
-        }
     }
 
     private function validateParentType(int $parentId, string $contentType): void

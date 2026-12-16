@@ -50,7 +50,7 @@
             {notempty name="tags"}<div class="mx-chip-list mx-detail-tags">{volist name="tags" id="tag"}<a href="/search?wd={$tag.name|urlencode}">{$tag.name}</a>{/volist}</div>{/notempty}
             <p class="mx-desc">{$vod.vod_content|strip_tags}</p>
             <div class="mx-detail-bottom">
-                {if !empty($access.allowed)}{notempty name="sources"}<a class="mx-btn" href="{:ff_play_url($vod.vod_id,0,0)}">立即播放</a>{/notempty}{else /}
+                {if !empty($access.allowed)}{notempty name="defaultPlayUrl"}<a class="mx-btn" href="{$defaultPlayUrl|htmlspecialchars|raw}">立即播放</a>{/notempty}{else /}
                 {if $access.mode == 'points'}<form class="mx-inline-form" method="post" action="/vod/unlock"><input type="hidden" name="_token" value="{$csrf|htmlentities}"><input type="hidden" name="id" value="{$vod.vod_id}"><button class="mx-btn" type="submit">{$access.price} 积分解锁</button></form>{else /}<a class="mx-btn" href="/vip">开通 VIP 观看</a>{/if}
                 {/if}
                 <button class="mx-btn mx-btn-light" type="button" data-vod-favorite data-id="{$vod.vod_id}" data-api="/user/favorite?" data-login-url="/user/login"><span>收藏</span></button>
@@ -60,11 +60,11 @@
     </section>
     <section>
         <div class="mx-title"><h2>播放线路</h2><span>选择播放源</span></div>
-        {volist name="sources" id="source" key="sourceIndex"}
+        {volist name="orderedSources" id="source"}
         <div class="mx-source" data-episode-source>
             <div class="mx-source-head"><h3>{$source.name}</h3><button class="mx-episode-sort-toggle" type="button" data-episode-sort-toggle>倒序</button></div>
             <div class="mx-episodes" data-episode-list data-limit="{$frontendUi.episodeLimit}">
-                {volist name="source.episodes" id="episode" key="episodeIndex"}{if !empty($access.allowed)}<a data-episode-index="{$episodeIndex-1}" href="{:ff_play_url($vod.vod_id,$sourceIndex-1,$episodeIndex-1)}">{$episode.title}</a>{else /}<span data-episode-index="{$episodeIndex-1}" class="mx-episode-locked">{$episode.title} 🔒</span>{/if}{/volist}
+                {volist name="source.episodes" id="episode" key="episodeIndex"}{if !empty($access.allowed)}<a data-episode-index="{$episodeIndex-1}" href="{:ff_play_url($vod.vod_id,$source.play_index,$episodeIndex-1)}">{$episode.title}</a>{else /}<span data-episode-index="{$episodeIndex-1}" class="mx-episode-locked">{$episode.title} 🔒</span>{/if}{/volist}
             </div>
         </div>
         {/volist}

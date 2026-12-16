@@ -19,7 +19,7 @@ final class PlaybackPlayerRegistry
     public static function enabledKeys(): array
     {
         return array_values(array_unique(array_filter(array_map(
-            self::normalizeKey(...), Db::table('ffx_players')->where('status', 'enabled')->column('player_key')
+            self::normalizeKey(...), Db::table('ffx_players')->where('status', 'enabled')->order('sort_order')->order('id')->column('player_key')
         ))));
     }
 
