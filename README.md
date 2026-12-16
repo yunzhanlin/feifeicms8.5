@@ -2,7 +2,7 @@
 
 #### 系统介绍
 
-飞飞影视导航系统（FeiFeiCMS）是一款开源的 PHP 影视内容管理程序。8.5 版使用 ThinkPHP 8，提供视频点播、多线路与分集、弹幕、资讯、人物、专题、分集剧情、评论和采集管理，并兼容常用飞飞模板标签。自带 MXOne 前台模板，可作为制作新模板的起点。
+飞飞影视导航系统（FeiFeiCMS）是一款开源的 PHP 影视内容管理程序。8.5 版使用 ThinkPHP 8，提供视频点播、多线路与分集、弹幕、资讯、人物、专题、分集剧情、评论和采集管理，并兼容常用飞飞模板标签。单独提供 MXOne 前台模板，可作为制作新模板的起点。
 
 #### 环境要求
 
@@ -25,7 +25,7 @@
 
 #### 安装说明
 
-1. 从[最新正式版](https://github.com/yunzhanlin/feifeicms8.5/releases/latest)下载 `feifeicms8.5.zip` 完整安装包并解压到网站目录。该包已包含运行依赖；使用仓库源码时，须先执行 `composer install --no-dev --classmap-authoritative`。
+1. 从[最新正式版](https://github.com/yunzhanlin/feifeicms8.5/releases/latest)下载 `feifeicms8.5.zip` 离线主程序并解压到网站目录。该包已包含运行依赖；使用仓库源码时，须先执行 `composer install --no-dev --classmap-authoritative`。
 2. 将网站运行目录设为项目的 `public/`，不能指向项目根目录。让 PHP-FPM 用户能够写入 `runtime/` 和 `public/uploads/`。
 3. Nginx 使用 [`deploy/baota/thinkphp.conf`](deploy/baota/thinkphp.conf) 的伪静态规则；Apache 已提供 `public/.htaccess`，需开启 `mod_rewrite` 和 `AllowOverride All`。
 4. 浏览器访问 `https://您的域名/install.php`，按向导填写数据库、管理员账号和站点信息。安装程序只接受没有 `ffx_*` 表的空数据库，不会覆盖已有数据。安装成功后自动删除 `public/install.php` 并保留安装锁；若文件权限阻止删除，成功页会提示手动删除，不会回滚已安装的数据。
@@ -37,7 +37,7 @@ Meilisearch 的服务部署、后台配置、首次索引同步和每分钟任�
 
 宝塔／普通 Linux 可使用 [Meilisearch 一键部署脚本](deploy/install-meilisearch.sh)：自动部署原生服务、生成密钥；加 `--site` 和 `--php` 可备份并保存后台搜索设置、全量同步和创建每分钟任务。支持 Debian 12+、Ubuntu 22.04+，x86_64 / ARM64，具体命令见上面的部署指南。
 
-安装包不包含站点数据、实际环境配置或第三方采集源，仅提供默认 MXOne 模板。默认使用文件缓存和 MySQL 搜索，播放器、采集源、支付、SMTP、第三方接口、Redis 和 Meilisearch 均由用户自行配置。
+主程序自带后台，可离线安装。启用前台请从同一发布页下载 `feifeicms-mxone.zip`，校验后解压到程序根目录（与 `think` 同级）。已有站点更新时保留原模板，无需覆盖。安装包不包含站点数据、实际环境配置或第三方采集源。默认使用文件缓存和 MySQL 搜索，播放器、采集源、支付、SMTP、第三方接口、Redis 和 Meilisearch 均由用户自行配置。
 
 完整安装 ZIP 保留运行必需文件、根目录安装说明及 Web 服务器伪静态规则；模板制作指南通过 GitHub 在线阅读。Docker 示例、可选服务配置、历史发布记录和独立迁移插件不进入 ZIP，可按需要从本仓库单独获取。包内安装步骤见 [安装说明](docs/安装说明.md)。
 
@@ -60,7 +60,7 @@ Docker 使用独立 MySQL 容器；程序不需要调整 `log_bin_trust_function
 
 #### 模板使用
 
-前台自带 `view/mxone/` 示例模板和 `/features` 功能展示页。新手请从 [模板制作与标签调用指南](docs/模板标签.md) 开始：按照“标签说明、参数、调用示例、返回字段”讲解 8.5 自有方法，包含首页制作、自适应 CSS、13 类查询标签、页面变量、分类筛选、搜索分页、播放与弹幕、剧情、会员互动及上线检查。制作模板时请用 `ff_url()`、`ff_play_url()` 生成链接，不要写死 URL 规则。
+独立模板包提供 `view/mxone/` 示例模板和 `/features` 功能展示页。新手请从 [模板制作与标签调用指南](docs/模板标签.md) 开始：按照“标签说明、参数、调用示例、返回字段”讲解 8.5 自有方法，包含首页制作、自适应 CSS、13 类查询标签、页面变量、分类筛选、搜索分页、播放与弹幕、剧情、会员互动及上线检查。制作模板时请用 `ff_url()`、`ff_play_url()` 生成链接，不要写死 URL 规则。
 
 模板与静态资源按同名目录分离：`view/<主题名>/` 只存放 `.tpl` 页面和私有 `extensions/` PHP 展示扩展，`public/theme-assets/<主题名>/` 存放 CSS、JS、图片和字体。`mxone` 为默认前台，`admin`、`install` 为系统页面，`shared` 为共享播放器及公共标签。复制主题时同时复制这两个同名目录；编译缓存、备份和更新文件仍保存在 `runtime/`。
 
@@ -104,7 +104,7 @@ PHP-FPM 后台更新会占用一个工作进程，仍受面板的进程终止策
 
 旧版审计日志可能含历史配置密钥。可执行 `php think feifei:audit:redact` 预览需要脱敏的记录，再加 `--apply` 处理。该命令不处理既有备份文件；曾进入日志的密钥建议更换。
 
-FeiFeiCMS 4.3 数据不能直接覆盖 8.5 数据表。新站后台“工具 → 4.3数据升级”可以预检并分批迁移；也可以按[旧站单文件升级插件说明](plugins/legacy43/README.md)从 4.3 网站启动迁移。迁移前请备份新旧数据库，并在迁移期间暂停旧站写入；插件不覆盖旧程序，也不自动切换域名。
+FeiFeiCMS 4.3 数据不能直接覆盖 8.5 数据表。从 8.5.261216.1 起，全新安装的站点如需迁移 4.3 数据，请从[对应版本发布页](https://github.com/yunzhanlin/feifeicms8.5/releases)下载 `feifeicms43-migration.zip`，校验 SHA-256 后解压到 **8.5 程序根目录**（与 `think` 同级），清理缓存。超级管理员可进入「工具 → 4.3数据升级」，也可执行 `php think feifei:legacy43:upgrade --help` 查看命令。已有站点更新时保留已安装的工具。也可以按[旧站单文件升级插件说明](plugins/legacy43/README.md)从 4.3 网站启动迁移。迁移前请备份新旧数据库，并在迁移期间暂停旧站写入；插件不覆盖旧程序，也不自动切换域名。
 
 #### 版本记录
 

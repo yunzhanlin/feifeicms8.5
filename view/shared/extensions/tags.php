@@ -119,6 +119,8 @@ if (!function_exists('ff_theme_view')) {
     {
         try {
             return ff_theme_registry()->template($template);
+        } catch (\think\exception\HttpResponseException | \think\exception\HttpException $exception) {
+            throw $exception;
         } catch (\Throwable) {
             return 'mxone/' . ltrim($template, '/');
         }

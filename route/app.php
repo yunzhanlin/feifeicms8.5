@@ -231,10 +231,12 @@ Route::group('admin', function (): void {
     Route::post('tools/records/clear', 'admin.Tools/clearRecords');
     Route::get('tools/replace', 'admin.Tools/replace');
     Route::post('tools/replace', 'admin.Tools/runReplace');
-    Route::get('tools/legacy-upgrade', 'admin.LegacyUpgrade/index');
-    Route::post('tools/legacy-upgrade/preflight', 'admin.LegacyUpgrade/preflight');
-    Route::post('tools/legacy-upgrade/batch', 'admin.LegacyUpgrade/batch');
-    Route::post('tools/legacy-upgrade/finish', 'admin.LegacyUpgrade/finish');
+    if (\app\service\Legacy43Addon::installed()) {
+        Route::get('tools/legacy-upgrade', 'admin.LegacyUpgrade/index');
+        Route::post('tools/legacy-upgrade/preflight', 'admin.LegacyUpgrade/preflight');
+        Route::post('tools/legacy-upgrade/batch', 'admin.LegacyUpgrade/batch');
+        Route::post('tools/legacy-upgrade/finish', 'admin.LegacyUpgrade/finish');
+    }
 
     Route::post('settings/email/test', 'admin.Settings/testEmail');
     Route::post('settings/rewrite/preview', 'admin.Settings/previewRewrite');

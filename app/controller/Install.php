@@ -33,6 +33,7 @@ final class Install extends BaseController
             $result = $this->installer->install($values);
             return view('/install/success', [
                 'result' => $result,
+                'themeDownload' => $this->themeDownload(),
                 'version' => (string) config('feifei.version'),
             ]);
         } catch (Throwable $exception) {
@@ -65,9 +66,16 @@ final class Install extends BaseController
         ];
     }
 
+    private function themeDownload(): string
+    {
+        return ff_theme_registry()->options() ? '' : \app\service\ReleaseCatalog::assetUrl(
+            'v' . config('feifei.version_id'), 'feifeicms-mxone.zip'
+        );
+    }
+
     private function installedResponse(): Response
     {
         $removed = $this->installer->removeInstallerEntry();
-        return view('/install/installed', ['version' => (string) config('feifei.version'), 'installerRemoved' => $removed], 403);
+        return view('/install/installed', ['version' => (string) config('feifei.version'), 'installerRemoved' => $removed, 'themeDownload' => $this->themeDownload()], 403);
     }
 }

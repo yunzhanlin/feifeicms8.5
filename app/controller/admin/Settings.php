@@ -211,7 +211,7 @@ final class Settings extends BaseController
             ],
         ];
         $options = $this->themes->options();
-        if ($options === []) $options = ['mxone' => 'MXOne'];
+        if ($options === []) $options = ['mxone' => '未安装前台模板，请解压 feifeicms-mxone.zip 到程序根目录'];
         foreach (['default_theme', 'default_theme_m'] as $key) {
             $definition['groups']['基本配置'][$key]['options'] = $options;
         }

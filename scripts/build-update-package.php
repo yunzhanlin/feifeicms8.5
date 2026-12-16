@@ -8,15 +8,21 @@ $tag = (string) ($argv[1] ?? '');
 if ($tag !== 'v' . $release['version']) throw new RuntimeException('发布标签与 config/version.php 不一致');
 $target = (string) ($argv[2] ?? $root . '/feifeicms-update.zip');
 $mode = (string) ($argv[3] ?? 'update');
-if (!in_array($mode, ['update', 'install'], true)) throw new RuntimeException('无效构建类型');
+require_once $root . '/app/service/Legacy43Addon.php';
+$addon = \app\service\Legacy43Addon::FILES;
+$installing = $mode === 'install';
+$theme = $mode === 'mxone';
+$migration = $mode === 'legacy43';
+$program = $installing || $mode === 'update';
+if (!$program && !$theme && !$migration) throw new RuntimeException('无效构建类型');
 $updating = $mode === 'update';
 $installed = json_decode((string) @file_get_contents($root . '/vendor/composer/installed.json'), true);
 if (!is_array($installed) || ($installed['dev'] ?? null) !== false || ($installed['dev-package-names'] ?? []) !== []) {
     throw new RuntimeException('发布包必须先执行 composer install --no-dev --classmap-authoritative，不能打包开发依赖');
 }
-// The oldest supported site (8.5.261023.2) ships this dependency lock and
-// installs schema 17. A new lock requires the matching runtime dependencies.
-$compatibleLock = '4d31f207c7ba60f746e70ccbf631b4b536a6e2967ec399342d989337669d1015';
+// Since 8.5.261023.2 all retained packages have identical locked versions.
+// 8.5.261216.1 only removed unused packages. Rebuild dependencies on any other lock.
+$compatibleLock = '22464994ae939d328c30ac315f986eb06ef055f686ce71c8113b7689ba6ea094';
 $reuseDependencies = $updating && hash_file('sha256', $root . '/composer.lock') === $compatibleLock;
 $compatibleSchema = 17;
 $roots = ['app', 'database/migrations', 'extend', 'route', 'vendor'];
@@ -25,18 +31,24 @@ $adminProgramFiles = [
     'view/admin/content/index.tpl', 'public/theme-assets/admin/js/admin.js',
     'view/admin/vod/index.tpl', 'view/admin/vod/edit.tpl', 'public/theme-assets/admin/css/admin.css',
     'view/admin/vod_tools/douban.tpl',
-    'view/admin/layout/header.tpl', 'view/admin/login.tpl', 'view/admin/tools/legacy_upgrade.tpl',
+    'view/admin/layout/header.tpl', 'view/admin/login.tpl',
     'view/admin/collections/index.tpl', 'view/admin/collections/jobs.tpl', 'view/admin/collections/progress.tpl',
     'view/admin/collections/resource.tpl', 'public/theme-assets/admin/js/collection-progress.js',
 ];
 $single = ['think', 'composer.json', 'composer.lock', 'config/version.php', 'public/index.php', 'public/router.php'];
-if (!$updating) {
+if ($installing) {
     // An install also needs its default settings, templates and public assets.
-    $roots = array_merge($roots, ['config', 'view/admin', 'view/install', 'view/mxone', 'view/shared',
-        'public/theme-assets/admin', 'public/theme-assets/install', 'public/theme-assets/mxone', 'public/theme-assets/shared']);
+    $roots = array_merge($roots, ['config', 'view/admin', 'view/install', 'view/shared',
+        'public/theme-assets/admin', 'public/theme-assets/install']);
     $single = array_merge($single, ['.htaccess', 'public/.htaccess', 'public/favicon.ico', 'public/robots.txt',
         'public/install.php', 'database/schema-v2.sql', 'deploy/baota/thinkphp.conf',
         'deploy/apache/feifeicms.conf', 'LICENSE.txt', 'NOTICE']);
+}
+if (!$program) {
+    $roots = $theme ? ['view/mxone', 'public/theme-assets/mxone', 'public/theme-assets/shared/player',
+        'public/theme-assets/shared/images'] : [];
+    $single = $migration ? $addon : [];
+    $adminProgramFiles = [];
 }
 $files = [];
 $sources = [];
@@ -47,6 +59,8 @@ foreach ($roots as $directory) {
     foreach ($iterator as $file) {
         if (!$file->isFile() || $file->isLink()) continue;
         $relative = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+        if (in_array($relative, $addon, true) || str_starts_with($relative, 'app/plugin/Legacy43/')
+            || str_starts_with($relative, 'public/theme-assets/shared/legacy/')) continue;
         if (preg_match('~(?:^|/)docs?(?:/|$)~i', $relative)) continue;
         if (preg_match('~(?:^|/)(?:\.DS_Store|Thumbs\.db|\.env(?:\.[^/]+)?)$~i', $relative)) continue;
         if (str_starts_with($relative, 'view/') && preg_match('~(?:^|/)(?:tests?|docs?|examples?|\.git)(?:/|$)~i', $relative)) continue;
@@ -73,7 +87,9 @@ foreach ($roots as $directory) {
             // Authoritative class maps must be refreshed even when libraries are reused.
             if ($reuseDependencies && !str_starts_with($relative, 'vendor/composer/')
                 && !in_array($relative, ['vendor/autoload.php', 'vendor/services.php'], true)) continue;
-            if (preg_match('~/(?:tests?|docs?|examples?|benchmarks?|\.github)(?:/|$)~i', $relative)) continue;
+            if (in_array($relative, ['vendor/topthink/framework/logo.png', 'vendor/meilisearch/meilisearch-php/docker-compose.yml',
+                'vendor/meilisearch/meilisearch-php/.yamllint.yml'], true)) continue;
+            if (preg_match('~/(?:tests?|docs?|examples?|benchmarks?|\.phpdoc|\.github)(?:/|$)~i', $relative)) continue;
             if (preg_match('~/(?:phpunit|phpstan|phpcs|psalm|rector)(?:[.-]|$)|/(?:\.travis\.yml|\.gitignore|\.gitattributes|\.editorconfig)$~i', $relative)) continue;
             // Preserve dependency licenses/notices, not upstream developer prose.
             if (in_array(strtolower($file->getExtension()), ['md', 'rst'], true)
@@ -90,7 +106,7 @@ foreach (array_merge($single, $adminProgramFiles) as $relative) {
         $sources[$relative] = $root . '/' . $relative;
     }
 }
-if (!$updating) {
+if ($installing) {
     $guide = $root . '/docs/安装说明.md';
     if (!is_file($guide) || is_link($guide)) throw new RuntimeException('完整安装包缺少安装说明');
     $onlineDocs = 'https://github.com/yunzhanlin/feifeicms8.5/blob/main/docs/';
@@ -102,21 +118,33 @@ if (!$updating) {
     }
 }
 ksort($files, SORT_STRING);
-foreach (['think', 'config/version.php', 'public/index.php', 'public/router.php', 'app/service/ProgramUpdater.php',
-    'app/service/ReleaseCatalog.php', 'app/admin_views/drama_metadata.tpl', 'app/admin_views/drama_metadata.js',
-    'vendor/autoload.php', 'vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php', ...$adminProgramFiles] as $required) {
-    if (!isset($files[$required])) throw new RuntimeException('构建缺少程序或 Composer 依赖：' . $required);
+if ($program) {
+    if (array_intersect($addon, array_keys($files)) || preg_grep('~^(?:view/mxone|public/theme-assets/(?:mxone|shared))/~', array_keys($files))) {
+        throw new RuntimeException('主程序不得包含前台模板或 4.3 迁移工具');
+    }
+    $requiredFiles = ['think', 'config/version.php', 'public/index.php', 'public/router.php', 'app/service/ProgramUpdater.php',
+        'app/service/ReleaseCatalog.php', 'app/service/Legacy43Addon.php', 'app/admin_views/drama_metadata.tpl', 'app/admin_views/drama_metadata.js',
+        'vendor/autoload.php', 'vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php', ...$adminProgramFiles];
+    if ($installing) {
+        array_push($requiredFiles, 'public/theme-assets/install/css/install.css', 'view/install/index.tpl',
+            'view/install/success.tpl', 'view/shared/extensions/tags.php');
+    }
+    if (!$reuseDependencies) {
+        array_push($requiredFiles, 'vendor/overtrue/pinyin/src/Pinyin.php', 'vendor/overtrue/pinyin/data/chars.php',
+            'vendor/overtrue/pinyin/data/surnames.php');
+        for ($i = 0; $i < 10; ++$i) $requiredFiles[] = "vendor/overtrue/pinyin/data/words-$i.php";
+    }
+} elseif ($theme) {
+    $requiredFiles = ['view/mxone/common/head.tpl', 'view/mxone/index/index.tpl', 'view/mxone/vod/detail.tpl',
+        'view/mxone/vod/play.tpl', 'public/theme-assets/mxone/css/system.css', 'public/theme-assets/mxone/js/app.js',
+        'view/mxone/extensions/functions.php', 'public/theme-assets/shared/player/player.js',
+        'public/theme-assets/shared/player/vendor/artplayer.js', 'public/theme-assets/shared/player/vendor/hls.min.js',
+        'public/theme-assets/shared/player/vendor/artplayer-plugin-danmuku.js'];
+} else {
+    $requiredFiles = $addon;
 }
-foreach ($updating ? [] : ['public/theme-assets/admin/css/admin.css', 'public/theme-assets/admin/js/admin.js', 'public/theme-assets/install/css/install.css',
-    'view/mxone/common/head.tpl', 'public/theme-assets/mxone/css/system.css', 'public/theme-assets/mxone/js/app.js',
-    'view/mxone/extensions/functions.php', 'view/shared/extensions/tags.php', 'public/theme-assets/shared/player/player.js',
-    'public/theme-assets/shared/player/vendor/artplayer.js', 'public/theme-assets/shared/player/vendor/hls.min.js',
-    'public/theme-assets/shared/player/vendor/artplayer-plugin-danmuku.js'] as $required) {
-    if (!isset($files[$required])) throw new RuntimeException('构建缺少主题运行文件：' . $required);
-}
-foreach ($reuseDependencies ? [] : array_merge(['vendor/overtrue/pinyin/src/Pinyin.php', 'vendor/overtrue/pinyin/data/chars.php',
-    'vendor/overtrue/pinyin/data/surnames.php'], array_map(static fn (int $part): string => 'vendor/overtrue/pinyin/data/words-' . $part . '.php', range(0, 9))) as $required) {
-    if (!isset($files[$required])) throw new RuntimeException('构建缺少拼音运行文件：' . $required);
+foreach ($requiredFiles as $required) {
+    if (!isset($files[$required])) throw new RuntimeException("构建 $mode 缺少文件：" . $required);
 }
 if ($updating) {
     // Ship only the explicitly selected backend files alongside the program.
@@ -132,19 +160,20 @@ if ($updating) {
 }
 $zip = new ZipArchive();
 if ($zip->open($target, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) throw new RuntimeException('无法创建更新包');
-if (!$updating) {
+if ($installing) {
     $zip->addEmptyDir('runtime');
     $zip->addEmptyDir('public/uploads');
 }
 foreach ($files as $relative => $_) {
     $added = isset($contents[$relative]) ? $zip->addFromString($relative, $contents[$relative]) : $zip->addFile($sources[$relative], $relative);
-    if (!$added) throw new RuntimeException('无法加入文件：' . $relative);
+    if (!$added || !$zip->setCompressionName($relative, ZipArchive::CM_DEFLATE, 9)) throw new RuntimeException('无法加入文件：' . $relative);
 }
-$manifest = ['format' => 1, 'version' => $release['version'], 'files' => $files];
-if ($updating) {
-    $manifest['package_type'] = 'full-update';
+// Optional packages overlay a site without overwriting its installation manifest.
+if ($program) {
+    $manifest = ['format' => 1, 'version' => $release['version'], 'files' => $files];
+    if ($updating) $manifest['package_type'] = 'full-update';
+    $zip->addFromString('manifest.json', json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 }
-$zip->addFromString('manifest.json', json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 if (!$zip->close()) throw new RuntimeException('无法完成更新包');
 file_put_contents($target . '.sha256', hash_file('sha256', $target) . '  ' . basename($target) . "\n", LOCK_EX);
 echo sprintf("[OK] %s: %d files, %d bytes\n", $target, count($files), filesize($target));

@@ -24,10 +24,14 @@ final class ThemeRegistry
     public function current(): string
     {
         if ($this->renderedTheme !== null) return $this->renderedTheme;
-        $options = $this->options();
+        return $this->preferred($this->options());
+    }
+
+    private function preferred(array $options): string
+    {
         $setting = $this->isMobileRequest() ? 'default_theme_m' : 'default_theme';
         $theme = $this->settings->string('admin.base.' . $setting, 'mxone');
-        return isset($options[$theme]) ? $theme : 'mxone';
+        return isset($options[$theme]) ? $theme : (isset($options['mxone']) ? 'mxone' : (string) array_key_first($options));
     }
 
     /** @return array<string, string> */
@@ -54,12 +58,15 @@ final class ThemeRegistry
         $relative = trim(str_replace('\\', '/', $relative), '/');
         if (!preg_match('#^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$#D', $relative)) return 'mxone/index/index';
         $options = $this->options();
-        $setting = $this->isMobileRequest() ? 'default_theme_m' : 'default_theme';
-        $theme = $this->settings->string('admin.base.' . $setting, 'mxone');
-        if (!isset($options[$theme])) $theme = isset($options['mxone']) ? 'mxone' : (string) array_key_first($options);
+        if ($options === []) {
+            throw new \think\exception\HttpResponseException(response('前台模板尚未安装，请联系站点管理员。', 503, [
+                'Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store', 'Retry-After' => '600',
+            ]));
+        }
+        $theme = $this->preferred($options);
         $files = new TemplateFiles();
         foreach (array_unique([$theme, 'mxone']) as $candidate) {
-            if ($candidate === '') continue;
+            if (!isset($options[$candidate])) continue;
             try {
                 $file = $files->file($candidate . '/' . $relative . '.tpl');
                 $this->renderedTheme = $candidate;

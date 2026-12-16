@@ -2,7 +2,11 @@
 
 这个插件把旧站业务数据迁移到**独立安装**的 FeiFeiCMS 8.5，不会在旧站原地覆盖程序文件、删除旧表或自动切换域名。旧站和新站都应先备份数据库；迁移期间暂停旧站内容写入，避免复制后数据继续变化。
 
-## 使用
+## 新站准备
+
+从 8.5.261216.1 起，全新安装的站点如需迁移 4.3 数据，请从[对应版本发布页](https://github.com/yunzhanlin/feifeicms8.5/releases)下载 `feifeicms43-migration.zip`，校验 SHA-256 后解压到 **8.5 程序根目录**（与 `think` 同级），清理缓存。超级管理员可进入「工具 → 4.3数据升级」，也可执行 `php think feifei:legacy43:upgrade --help` 查看命令。已有站点更新时保留已安装的工具。
+
+## 从 4.3 旧站启动迁移
 
 1. 在同一服务器的独立目录安装[最新 FeiFeiCMS 8.5 正式版](https://github.com/yunzhanlin/feifeicms8.5/releases/latest)，完成浏览器安装和数据库初始化；旧站继续运行。
 2. 从正式版发布页下载 `feifeicms43-upgrade-v1.0.1.php`，重命名为 `ff43-upgrade.php`，放到 **FeiFeiCMS 4.3 网站根目录**，即与 `admin.php`、`Lib/`、`Runtime/` 同级。

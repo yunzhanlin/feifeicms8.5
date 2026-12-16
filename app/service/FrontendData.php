@@ -225,9 +225,12 @@ final class FrontendData
     /** @param array<int, array<string, mixed>> $sources
      *  @return array<int, array<string, mixed>>
      */
-    public function sources(array $sources): array
+    public function sources(array $sources, array $playerNames = []): array
     {
-        return array_map(static function (array $source): array {
+        return array_map(static function (array $source) use ($playerNames): array {
+            $code = PlaybackPlayerRegistry::sourceKey($source);
+            $name = $playerNames[$code] ?? '';
+            if ($name === '') $name = trim((string) ($source['display_name'] ?? ''));
             $episodes = [];
             foreach ((array) ($source['episodes'] ?? []) as $episode) {
                 $episodes[] = $episode + [
@@ -236,8 +239,8 @@ final class FrontendData
                 ];
             }
             return array_replace($source, [
-                'name' => (string) ($source['display_name'] ?? $source['source_key'] ?? ''),
-                'code' => PlaybackPlayerRegistry::sourceKey($source),
+                'name' => $name !== '' ? $name : (string) ($source['source_key'] ?? $code),
+                'code' => $code,
                 'episodes' => $episodes,
             ]);
         }, $sources);

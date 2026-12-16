@@ -38,8 +38,9 @@ final class Vod extends BaseController
         $media = $this->findPublished($id);
         $mediaData = $media->toArray();
         $legacyVod = $this->frontend->vod($mediaData);
-        $players = PlaybackPlayerRegistry::enabledKeys();
-        $sources = $this->frontend->sources($this->sources($media, $players));
+        $playerNames = PlaybackPlayerRegistry::enabledNames();
+        $players = array_keys($playerNames);
+        $sources = $this->frontend->sources($this->sources($media, $players), $playerNames);
         $orderedSources = $this->frontend->orderedSources($sources, $players);
         $defaultPlayUrl = '';
         foreach ($orderedSources as $source) {
@@ -96,8 +97,9 @@ final class Vod extends BaseController
         $media = $this->findPublished($id);
         $access = $this->mediaAccess->status($media->toArray(), \app\service\UserSession::id());
         if (!$access['allowed']) throw new HttpException(403, $access['message']);
-        $players = PlaybackPlayerRegistry::enabledKeys();
-        $sourceRows = $this->frontend->sources($this->sources($media, $players));
+        $playerNames = PlaybackPlayerRegistry::enabledNames();
+        $players = array_keys($playerNames);
+        $sourceRows = $this->frontend->sources($this->sources($media, $players), $playerNames);
         $source = $sourceRows[$sourceIndex] ?? null;
         $episode = is_array($source) ? ($source['episodes'][$episodeIndex] ?? null) : null;
         if (!is_array($source) || !is_array($episode)) {

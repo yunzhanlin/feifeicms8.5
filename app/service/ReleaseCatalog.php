@@ -75,7 +75,7 @@ final class ReleaseCatalog
     public static function assetUrl(string $tag, string $name): string
     {
         if (!preg_match('/^v[0-9]+\.[0-9]+\.[0-9]{6}(?:\.[0-9]+)?(?:-[A-Za-z0-9.-]+)?$/', $tag)) throw new \InvalidArgumentException('版本标签无效');
-        if (!in_array($name, [self::PACKAGE, self::PACKAGE . '.sha256'], true)) throw new \InvalidArgumentException('更新包名称无效');
+        if (!in_array($name, [self::PACKAGE, self::PACKAGE . '.sha256', 'feifeicms-mxone.zip'], true)) throw new \InvalidArgumentException('更新包名称无效');
         return 'https://github.com/' . self::REPO . '/releases/download/' . rawurlencode($tag) . '/' . $name;
     }
 }

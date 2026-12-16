@@ -17,6 +17,8 @@ return [
         'feifei:collection:work' => app\command\CollectionWork::class,
         'feifei:collection:schedule' => app\command\CollectionSchedule::class,
         'feifei:collection:repair-metadata' => app\command\CollectionRepairMetadata::class,
-        'feifei:legacy43:upgrade' => app\command\Legacy43Upgrade::class,
+        ...(\app\service\Legacy43Addon::installed() ? [
+            'feifei:legacy43:upgrade' => app\command\Legacy43Upgrade::class,
+        ] : []),
     ],
 ];

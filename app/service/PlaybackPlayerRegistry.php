@@ -15,12 +15,23 @@ final class PlaybackPlayerRegistry
         return preg_match('/^[a-z0-9][a-z0-9_.-]{0,79}$/D', $value) ? $value : '';
     }
 
+    /** Enabled player names in display order, keyed by the normalized parser identity. */
+    public static function enabledNames(): array
+    {
+        $names = [];
+        $rows = Db::table('ffx_players')->where('status', 'enabled')->order('sort_order')->order('id')
+            ->field('player_key,name')->select();
+        foreach ($rows as $row) {
+            $key = self::normalizeKey((string) $row['player_key']);
+            if ($key !== '') $names[$key] ??= trim((string) $row['name']);
+        }
+        return $names;
+    }
+
     /** @return list<string> */
     public static function enabledKeys(): array
     {
-        return array_values(array_unique(array_filter(array_map(
-            self::normalizeKey(...), Db::table('ffx_players')->where('status', 'enabled')->order('sort_order')->order('id')->column('player_key')
-        ))));
+        return array_map('strval', array_keys(self::enabledNames()));
     }
 
     /** A nonempty parser_key is authoritative; never strip guessed collision suffixes. */
