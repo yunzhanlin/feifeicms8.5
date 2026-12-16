@@ -20,7 +20,7 @@ final class AdminGuard
         if ($adminId < 1) {
             if ($request->isPost()) {
                 if ($request->isAjax() || $request->isJson()) return json(['ok' => false, 'message' => '登录已过期，请重新登录'], 401);
-                return redirect('/admin.php')->with('adminFeedback', '登录已过期，请重新登录');
+                return redirect('/admin.php', 303)->with('adminFeedback', '登录已过期，请重新登录');
             }
             return redirect('/admin.php');
         }
@@ -34,6 +34,11 @@ final class AdminGuard
             return $response;
         }
         if ($response instanceof Redirect) {
+            // A browser must load the target with GET, without replaying the form.
+            if ($response->getCode() === 302 && !$request->isAjax() && !$request->isJson()
+                && str_contains((string) $request->header('accept'), 'text/html')) {
+                $response->code(303);
+            }
             parse_str((string) parse_url((string) $response->getHeader('Location'), PHP_URL_QUERY), $params);
             $error = $request->middleware('submissionError', '') ?: ($params['error'] ?? '');
             $message = $error === '1' ? ($params['message'] ?? '') : $error;

@@ -223,7 +223,7 @@ final class ProgramUpdater
     private function install(string $stage, string $backup, array $files, array &$job, bool &$consistent = true): void
     {
         $root = rtrim(root_path(), '/');
-        $changed = [];
+        $planned = $changed = [];
         $migrationStarted = false;
         try {
             foreach ($files as $relative) {
@@ -232,22 +232,31 @@ final class ProgramUpdater
                     if (is_link($parent)) throw new \RuntimeException('目标目录包含软链接：' . $relative);
                 }
                 if (is_link($target)) throw new \RuntimeException('目标文件是软链接：' . $relative);
-                if (!is_dir(dirname($target))) mkdir(dirname($target), 0755, true);
-                $existed = is_file($target);
-                if ($existed) {
+                if (file_exists($target) && !is_file($target)) throw new \RuntimeException('更新目标不是普通文件：' . $relative);
+                $mode = null;
+                if (is_file($target)) {
+                    $mode = fileperms($target) & 0777;
                     $save = $backup . '/' . $relative;
                     if (!is_dir(dirname($save))) mkdir(dirname($save), 0700, true);
                     if (!copy($target, $save)) throw new \RuntimeException('程序备份失败：' . $relative);
                 }
-                $changed[] = [$relative, $existed];
+                // Replacement uses a same-directory rename. Check each actual parent before changing any file.
+                $parent = dirname($target);
+                while ($parent !== $root && !is_dir($parent)) {
+                    if (file_exists($parent)) throw new \RuntimeException('更新路径存在同名文件：' . $relative);
+                    $parent = dirname($parent);
+                }
+                if (!is_writable($parent)) {
+                    throw new \RuntimeException('更新已停止，PHP 用户无法写入目录：' . ($parent === $root ? '.' : substr($parent, strlen($root) + 1)));
+                }
+                $planned[$relative] = $mode;
             }
             $this->progress($job, '正在安装程序文件');
-            foreach ($files as $relative) {
+            foreach ($planned as $relative => $mode) {
                 $target = $root . '/' . $relative;
-                $temporary = $target . '.feifei-update-' . $job['id'];
-                if (!copy($stage . '/' . $relative, $temporary)) throw new \RuntimeException('无法复制更新文件：' . $relative);
-                chmod($temporary, is_executable($target) || $relative === 'think' ? 0755 : 0644);
-                if (!rename($temporary, $target)) throw new \RuntimeException('无法替换程序文件：' . $relative);
+                if (!is_dir(dirname($target))) mkdir(dirname($target), 0755, true);
+                $this->replaceFile($stage . '/' . $relative, $target, is_executable($target) || $relative === 'think' ? 0755 : 0644);
+                $changed[$relative] = $mode;
             }
             $this->progress($job, '正在升级数据库结构');
             $current = (int) Db::table('ffx_schema_versions')->max('version');
@@ -286,16 +295,36 @@ final class ProgramUpdater
             // MySQL DDL implicitly commits. Once any migration has begun, a
             // file-only rollback would leave old PHP against a newer schema.
             if (!$migrationStarted) {
-                foreach (array_reverse($changed) as [$relative, $existed]) {
+                $failed = [];
+                foreach (array_reverse($changed, true) as $relative => $mode) {
                     $target = $root . '/' . $relative;
-                    if ($existed) {
-                        if (!copy($backup . '/' . $relative, $target)) $consistent = false;
-                    } elseif (is_file($target) && !unlink($target)) $consistent = false;
+                    try {
+                        if ($mode !== null) $this->replaceFile($backup . '/' . $relative, $target, $mode);
+                        elseif (is_file($target) && !unlink($target)) $failed[] = $relative;
+                    } catch (\Throwable) {
+                        $failed[] = $relative;
+                    }
+                }
+                if ($failed !== []) {
+                    $consistent = false;
+                    throw new \RuntimeException('回滚未完成，已保留维护状态，请检查 ' . $failed[0] . '。更新失败原因：' . $e->getMessage(), 0, $e);
                 }
             }
             if (function_exists('opcache_reset')) opcache_reset();
             if ($migrationStarted) throw new \RuntimeException('数据库迁移失败，程序文件已保留；请查看更新备份并修复迁移：' . $e->getMessage(), 0, $e);
             throw $e;
+        }
+    }
+
+    private function replaceFile(string $source, string $target, int $mode): void
+    {
+        $temporary = $target . '.feifei-update-' . bin2hex(random_bytes(12));
+        try {
+            if (!copy($source, $temporary) || !chmod($temporary, $mode) || !rename($temporary, $target)) {
+                throw new \RuntimeException('无法替换程序文件：' . basename($target));
+            }
+        } finally {
+            if (is_file($temporary)) @unlink($temporary);
         }
     }
 
