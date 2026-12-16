@@ -4,12 +4,12 @@
 
 ## 新站准备
 
-从 8.5.261216.1 起，全新安装的站点如需迁移 4.3 数据，请从[对应版本发布页](https://github.com/yunzhanlin/feifeicms8.5/releases)下载 `feifeicms43-migration.zip`，校验 SHA-256 后解压到 **8.5 程序根目录**（与 `think` 同级），清理缓存。超级管理员可进入「工具 → 4.3数据升级」，也可执行 `php think feifei:legacy43:upgrade --help` 查看命令。已有站点更新时保留已安装的工具。
+4.3 迁移工具最后随 [8.5.261216.1](https://github.com/yunzhanlin/feifeicms8.5/releases/tag/v8.5.261216.1) 发布，后续版本不再构建迁移工具或旧站单文件插件。如需迁移，先在独立目录安装该版本，将该发布页的 `feifeicms43-migration.zip` 解压到 8.5 程序根目录，清理缓存后进入「工具 → 4.3数据升级」。核对迁移结果后再升级主程序。
 
 ## 从 4.3 旧站启动迁移
 
-1. 在同一服务器的独立目录安装[最新 FeiFeiCMS 8.5 正式版](https://github.com/yunzhanlin/feifeicms8.5/releases/latest)，完成浏览器安装和数据库初始化；旧站继续运行。
-2. 从正式版发布页下载 `feifeicms43-upgrade-v1.0.1.php`，重命名为 `ff43-upgrade.php`，放到 **FeiFeiCMS 4.3 网站根目录**，即与 `admin.php`、`Lib/`、`Runtime/` 同级。
+1. 在同一服务器的独立目录安装 [8.5.261216.1](https://github.com/yunzhanlin/feifeicms8.5/releases/tag/v8.5.261216.1) 并按上文解压迁移包，完成浏览器安装和数据库初始化；旧站继续运行。
+2. 从同一历史发布页下载 `feifeicms43-upgrade-v1.0.1.php`，重命名为 `ff43-upgrade.php`，放到 **FeiFeiCMS 4.3 网站根目录**，即与 `admin.php`、`Lib/`、`Runtime/` 同级。
 3. 旧站 PHP 至少为 5.6，安装 `pdo_mysql`、OpenSSL，并允许使用 `proc_open`。新站需要 PHP 8.2～8.5 CLI，可执行文件与旧站 PHP-FPM 用户都能读取新站程序目录。原版 4.3 的 ThinkPHP 旧代码建议继续使用 PHP 5.6；插件可在同一个旧站 PHP 环境中运行。
 4. 先从旧站 `admin.php` 登录，再访问 `https://旧站域名/ff43-upgrade.php`。输入已安装的新站项目根目录、PHP 8 CLI 绝对路径和当前旧站管理员密码。
 5. 点击“验证身份并预检”，核对旧库表数和目标路径；点击“开始迁移”。浏览器将逐批执行，刷新后可继续。错误批次不会推进游标，排查后点击继续会重试。

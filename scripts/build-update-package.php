@@ -12,9 +12,8 @@ require_once $root . '/app/service/Legacy43Addon.php';
 $addon = \app\service\Legacy43Addon::FILES;
 $installing = $mode === 'install';
 $theme = $mode === 'mxone';
-$migration = $mode === 'legacy43';
 $program = $installing || $mode === 'update';
-if (!$program && !$theme && !$migration) throw new RuntimeException('无效构建类型');
+if (!$program && !$theme) throw new RuntimeException('无效构建类型');
 $updating = $mode === 'update';
 $installed = json_decode((string) @file_get_contents($root . '/vendor/composer/installed.json'), true);
 if (!is_array($installed) || ($installed['dev'] ?? null) !== false || ($installed['dev-package-names'] ?? []) !== []) {
@@ -44,10 +43,10 @@ if ($installing) {
         'public/install.php', 'database/schema-v2.sql', 'deploy/baota/thinkphp.conf',
         'deploy/apache/feifeicms.conf', 'LICENSE.txt', 'NOTICE']);
 }
-if (!$program) {
-    $roots = $theme ? ['view/mxone', 'public/theme-assets/mxone', 'public/theme-assets/shared/player',
-        'public/theme-assets/shared/images'] : [];
-    $single = $migration ? $addon : [];
+if ($theme) {
+    $roots = ['view/mxone', 'public/theme-assets/mxone', 'public/theme-assets/shared/player',
+        'public/theme-assets/shared/images'];
+    $single = [];
     $adminProgramFiles = [];
 }
 $files = [];
@@ -134,14 +133,12 @@ if ($program) {
             'vendor/overtrue/pinyin/data/surnames.php');
         for ($i = 0; $i < 10; ++$i) $requiredFiles[] = "vendor/overtrue/pinyin/data/words-$i.php";
     }
-} elseif ($theme) {
+} else {
     $requiredFiles = ['view/mxone/common/head.tpl', 'view/mxone/index/index.tpl', 'view/mxone/vod/detail.tpl',
         'view/mxone/vod/play.tpl', 'public/theme-assets/mxone/css/system.css', 'public/theme-assets/mxone/js/app.js',
         'view/mxone/extensions/functions.php', 'public/theme-assets/shared/player/player.js',
         'public/theme-assets/shared/player/vendor/artplayer.js', 'public/theme-assets/shared/player/vendor/hls.min.js',
         'public/theme-assets/shared/player/vendor/artplayer-plugin-danmuku.js'];
-} else {
-    $requiredFiles = $addon;
 }
 foreach ($requiredFiles as $required) {
     if (!isset($files[$required])) throw new RuntimeException("构建 $mode 缺少文件：" . $required);

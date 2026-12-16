@@ -1,4 +1,4 @@
-name: 构建离线主程序、更新包、前台模板与迁移工具
+name: 构建离线主程序、更新包和 MXOne 前台模板
 
 on:
   release:
@@ -25,7 +25,6 @@ jobs:
         run: php scripts/verify-usage-statistics.php
       - run: php scripts/build-update-package.php "${{ github.event.release.tag_name || github.ref_name }}" feifeicms-update.zip update
       - run: php scripts/build-update-package.php "${{ github.event.release.tag_name || github.ref_name }}" feifeicms8.5.zip install
-      - run: php scripts/build-update-package.php "${{ github.event.release.tag_name || github.ref_name }}" feifeicms43-migration.zip legacy43
       - run: php scripts/build-update-package.php "${{ github.event.release.tag_name || github.ref_name }}" feifeicms-mxone.zip mxone
       - name: 验证离线安装包和可选组件
         run: |
@@ -37,13 +36,8 @@ jobs:
           test ! -d "$sandbox/app/plugin/Legacy43"
           (cd "$sandbox" && php think list > commands.txt && ! grep -q 'feifei:legacy43:upgrade' commands.txt)
           unzip -q feifeicms-mxone.zip -d "$sandbox"
-          unzip -q feifeicms43-migration.zip -d "$sandbox"
           cd "$sandbox"
-          php think feifei:legacy43:upgrade --help
           php -r 'require "vendor/autoload.php"; (new think\App())->initialize(); if (!isset(ff_theme_registry()->options()["mxone"])) exit(1);'
-      - run: |
-          cp plugins/legacy43/ff43-upgrade.php feifeicms43-upgrade-v1.0.1.php
-          sha256sum feifeicms43-upgrade-v1.0.1.php > feifeicms43-upgrade-v1.0.1.php.sha256
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name || github.ref_name }}
@@ -55,7 +49,3 @@ jobs:
             feifeicms8.5.zip.sha256
             feifeicms-mxone.zip
             feifeicms-mxone.zip.sha256
-            feifeicms43-migration.zip
-            feifeicms43-migration.zip.sha256
-            feifeicms43-upgrade-v1.0.1.php
-            feifeicms43-upgrade-v1.0.1.php.sha256
