@@ -1,6 +1,6 @@
 {
     "name": "yunzhanlin/feifeicms8.5",
-    "description": "飞飞影视 FeiFeiCMS 8.5.261216.2 正式版，基于 ThinkPHP 8，支持 PHP 8、MySQL 5.7/8、Redis 和 Meilisearch",
+    "description": "飞飞影视 FeiFeiCMS 8.5.261216.3 正式版，基于 ThinkPHP 8，支持 PHP 8、MySQL 5.7/8、Redis 和 Meilisearch",
     "type": "project",
     "keywords": [
         "framework",
@@ -25,10 +25,11 @@
         "ext-json": "*",
         "ext-mbstring": "*",
         "ext-pdo": "*",
-        "guzzlehttp/guzzle": "^7.10",
+        "guzzlehttp/guzzle": "^7.17.4",
+        "guzzlehttp/psr7": "^2.13.4",
         "meilisearch/meilisearch-php": "^1.16",
         "overtrue/pinyin": "^6.0",
-        "predis/predis": "^3.4",
+        "predis/predis": "^3.8.1",
         "topthink/framework": "^8.1.4",
         "topthink/think-orm": "^4.0",
         "topthink/think-view": "^2.0.5"

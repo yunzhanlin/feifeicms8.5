@@ -66,11 +66,17 @@
         const requestedPage = Number(page.value);
         field('status').textContent = '正在采集第 ' + requestedPage + ' 页…';
         try {
-            const response = polling ? await fetch(statusUrl, {cache: 'no-store'}) : await fetch(form.action, {
+            const response = polling ? await fetch(statusUrl, {cache: 'no-store', headers: {Accept: 'application/json'}}) : await fetch(form.action, {
                 method: 'POST',
                 headers: {'X-Requested-With': 'XMLHttpRequest'},
                 body: new URLSearchParams(new FormData(form)),
             });
+            if (response.status === 401) {
+                active = false;
+                field('status').textContent = '登录已过期，请重新登录后继续采集';
+                window.ffAdminNotice(field('status').textContent, true);
+                return;
+            }
             if (!response.ok) throw new Error();
             const result = await response.json();
             render(result);

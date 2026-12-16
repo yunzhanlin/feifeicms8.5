@@ -20,6 +20,8 @@ jobs:
           php-version: '8.5'
           extensions: curl, fileinfo, mbstring, openssl, pdo_mysql, pdo_sqlite, zip
           tools: composer:2.10.3
+      - run: composer validate --no-check-publish
+      - run: composer audit --locked --no-dev --no-plugins
       - run: composer install --no-dev --no-interaction --prefer-dist --classmap-authoritative
       - name: 验证统计接收接口与面板登录
         run: php scripts/verify-usage-statistics.php

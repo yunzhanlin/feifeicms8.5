@@ -19,10 +19,23 @@ $installed = json_decode((string) @file_get_contents($root . '/vendor/composer/i
 if (!is_array($installed) || ($installed['dev'] ?? null) !== false || ($installed['dev-package-names'] ?? []) !== []) {
     throw new RuntimeException('发布包必须先执行 composer install --no-dev --classmap-authoritative，不能打包开发依赖');
 }
-// Since 8.5.261023.2 all retained packages have identical locked versions.
-// 8.5.261216.1 only removed unused packages. Rebuild dependencies on any other lock.
-$compatibleLock = '22464994ae939d328c30ac315f986eb06ef055f686ce71c8113b7689ba6ea094';
-$reuseDependencies = $updating && hash_file('sha256', $root . '/composer.lock') === $compatibleLock;
+// A stale vendor tree must never be published alongside a newer lock file.
+$locked = json_decode(file_get_contents($root . '/composer.lock'), true, 512, JSON_THROW_ON_ERROR);
+$versions = static function (array $packages): array {
+    $result = [];
+    foreach ($packages as $package) {
+        $result[$package['name']] = [$package['version'], $package['source']['reference'] ?? $package['dist']['reference'] ?? null];
+    }
+    ksort($result);
+    return $result;
+};
+if (empty($locked['packages']) || $versions($locked['packages']) !== $versions($installed['packages'] ?? [])) {
+    throw new RuntimeException('生产依赖与 composer.lock 不一致，请先运行 composer install --no-dev --classmap-authoritative');
+}
+// Compared with both supported dependency baselines, only Guzzle and Predis changed.
+// Ship all libraries again if the lock changes, until the new differences are verified.
+$patchLock = '07ca6926ee388b3b1fc261e9d3f43a78d2f3698e32455b2a300174401f281dd3';
+$partialVendor = $updating && hash_file('sha256', $root . '/composer.lock') === $patchLock;
 $compatibleSchema = 17;
 $roots = ['app', 'database/migrations', 'extend', 'route', 'vendor'];
 // Backend views and scripts that must ship with their controllers.
@@ -84,7 +97,7 @@ foreach ($roots as $directory) {
             && (int) $migration[1] <= $compatibleSchema) continue;
         if (str_starts_with($relative, 'vendor/')) {
             // Authoritative class maps must be refreshed even when libraries are reused.
-            if ($reuseDependencies && !str_starts_with($relative, 'vendor/composer/')
+            if ($partialVendor && !preg_match('~^vendor/(?:composer|guzzlehttp/(?:guzzle|promises|psr7)|predis/predis)/~', $relative)
                 && !in_array($relative, ['vendor/autoload.php', 'vendor/services.php'], true)) continue;
             if (in_array($relative, ['vendor/topthink/framework/logo.png', 'vendor/meilisearch/meilisearch-php/docker-compose.yml',
                 'vendor/meilisearch/meilisearch-php/.yamllint.yml'], true)) continue;
@@ -121,14 +134,16 @@ if ($program) {
     if (array_intersect($addon, array_keys($files)) || preg_grep('~^(?:view/mxone|public/theme-assets/(?:mxone|shared))/~', array_keys($files))) {
         throw new RuntimeException('主程序不得包含前台模板或 4.3 迁移工具');
     }
-    $requiredFiles = ['think', 'config/version.php', 'public/index.php', 'public/router.php', 'app/service/ProgramUpdater.php',
+    $requiredFiles = ['think', 'composer.json', 'composer.lock', 'config/version.php', 'public/index.php', 'public/router.php', 'app/service/ProgramUpdater.php',
         'app/service/ReleaseCatalog.php', 'app/service/Legacy43Addon.php', 'app/admin_views/drama_metadata.tpl', 'app/admin_views/drama_metadata.js',
         'vendor/autoload.php', 'vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php', ...$adminProgramFiles];
     if ($installing) {
         array_push($requiredFiles, 'public/theme-assets/install/css/install.css', 'view/install/index.tpl',
             'view/install/success.tpl', 'view/shared/extensions/tags.php');
     }
-    if (!$reuseDependencies) {
+    array_push($requiredFiles, 'vendor/guzzlehttp/guzzle/src/Client.php', 'vendor/guzzlehttp/psr7/src/Uri.php',
+        'vendor/guzzlehttp/promises/src/Promise.php', 'vendor/predis/predis/src/Client.php');
+    if (!$partialVendor) {
         array_push($requiredFiles, 'vendor/overtrue/pinyin/src/Pinyin.php', 'vendor/overtrue/pinyin/data/chars.php',
             'vendor/overtrue/pinyin/data/surnames.php');
         for ($i = 0; $i < 10; ++$i) $requiredFiles[] = "vendor/overtrue/pinyin/data/words-$i.php";

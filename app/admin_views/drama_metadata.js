@@ -82,7 +82,7 @@
                 body.set('cursor', String(progress.cursor));
                 body.set('upper_id', String(progress.upper));
                 state.textContent = '正在处理 ' + sources[progress.source].toUpperCase() + '。' + summary(progress);
-                const response = await fetch(form.dataset.endpoint, {method: 'POST', body, credentials: 'same-origin'});
+                const response = await fetch(form.dataset.endpoint, {method: 'POST', body, credentials: 'same-origin', headers: {Accept: 'application/json'}});
                 const payload = await response.json().catch(() => null);
                 if (!response.ok || !payload?.ok) throw new Error(payload?.message || '采集请求失败，请检查登录状态后继续。');
                 const result = payload.data;

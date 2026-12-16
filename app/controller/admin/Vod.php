@@ -75,7 +75,9 @@ final class Vod extends BaseController
         $queryArgs = array_filter($filters, static fn (mixed $value): bool => $value !== '' && $value !== 0);
         $query = $this->vodQuery->build($filters);
         $items = $query->paginate(['list_rows' => $this->settings->int('admin.content.admin_page_size', 30, 10, 200), 'query' => $queryArgs]);
-        if ($items->currentPage() > max(1, $items->lastPage())) {
+        // ThinkPHP has already clamped currentPage() even if the query fetched an empty page.
+        $requestedPage = max(1, (int) $this->request->get('page', 1));
+        if ($requestedPage > max(1, $items->lastPage())) {
             $queryArgs['page'] = max(1, $items->lastPage());
             return redirect('/admin/vod?' . http_build_query($queryArgs));
         }

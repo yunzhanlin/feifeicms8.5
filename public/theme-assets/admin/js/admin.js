@@ -550,13 +550,37 @@
     const startButton = panel?.querySelector('[data-update-start]');
     const say = (value) => { if (message) message.textContent = value; if (dialog) dialog.querySelector('[data-update-dialog-message]').textContent = value; };
 
-    const check = async () => {
+    // Schedule the next poll only after this one finishes. A previous successful job
+    // on the first page load must not send the user away from the version page.
+    const watch = () => window.setTimeout(() => check(true), 2500);
+    const check = async (watching = false) => {
         try {
-            const response = await fetch('/admin/tools/version/status', { credentials: 'same-origin' });
-            if (response.status === 503) { say('更新维护中，完成后自动重试…'); watch(); return; }
+            const response = await fetch('/admin/tools/version/status', {
+                credentials: 'same-origin', cache: 'no-store', headers: {Accept: 'application/json'}
+            });
+            if (response.status === 401) {
+                window.location.replace('/admin.php');
+                return;
+            }
+            if (response.status === 503 && !response.headers.get('content-type')?.includes('application/json')) {
+                say('更新维护中，完成后自动重试…');
+                window.setTimeout(() => check(watching), 2500);
+                return;
+            }
             const data = await response.json();
             if (data.job && ['queued', 'running'].includes(data.job.status)) { say(data.job.message); watch(); return; }
-            if (data.job?.status === 'failed') say('上次更新失败：' + data.job.message);
+            if (watching && data.job?.status === 'succeeded') {
+                say('程序已更新到 ' + data.job.version + '，正在返回管理后台…');
+                if (dialog) dialog.querySelector('[data-update-confirm]').textContent = '更新完成';
+                if (startButton) startButton.hidden = true;
+                window.setTimeout(() => window.location.replace('/admin'), 1500);
+                return;
+            }
+            if (data.job?.status === 'failed') {
+                say('上次更新失败：' + data.job.message);
+                if (startButton) startButton.disabled = false;
+                if (watching) return;
+            }
             if (!data.ok) { say('检查失败：' + (data.error || 'GitHub 暂时不可用')); return; }
             release = data.release;
             if (releaseText) releaseText.textContent = 'GitHub 最新发布：' + release.title + '（' + release.tag + '）';
@@ -568,7 +592,10 @@
             say('发现新版本：' + release.title);
             if (startButton) startButton.hidden = false;
             if (notice) showDialog();
-        } catch (error) { say('版本检查暂时不可用：' + error.message); }
+        } catch (error) {
+            say('版本检查暂时不可用：' + error.message);
+            if (watching) watch();
+        }
     };
 
     const showDialog = () => {
@@ -596,26 +623,6 @@
         } catch (error) { say('更新未启动：' + error.message); if (startButton) startButton.disabled = false; }
     };
 
-    let timer = null;
-    const watch = () => {
-        if (timer) return;
-        timer = setInterval(async () => {
-            try {
-                const response = await fetch('/admin/tools/version/status', { credentials: 'same-origin', cache: 'no-store' });
-                if (response.status === 503) { say('更新维护中，完成后自动重试；若持续维护，请检查更新日志。'); return; }
-                const data = await response.json();
-                if (data.job) say(data.job.message);
-                if (data.job && ['succeeded', 'failed'].includes(data.job.status)) {
-                    clearInterval(timer); timer = null;
-                    if (data.job.status === 'succeeded') {
-                        if (dialog) dialog.querySelector('[data-update-confirm]').textContent = '更新完成';
-                        if (startButton) startButton.hidden = true;
-                        window.setTimeout(() => window.location.assign('/admin.php'), 2500);
-                    } else if (startButton) startButton.disabled = false;
-                }
-            } catch (_) { /* next poll retries */ }
-        }, 2500);
-    };
     startButton?.addEventListener('click', start);
     check();
 })();
